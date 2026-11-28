@@ -566,7 +566,6 @@ function renderOpBody(d) {
     $('[data-act="show"]', item).onclick = (ev) => {
       ev.preventDefault();
       fitLine(l);
-      if (window.innerWidth <= 760) $("#panel").classList.add("collapsed");
     };
     $('[data-act="st"]', item).onclick = () => {
       if (openStationLists.has(l.id)) openStationLists.delete(l.id);

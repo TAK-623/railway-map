@@ -54,7 +54,7 @@ body {
   }
   #panel.collapsed { height: 128px; }
   #panel.collapsed #tab-body { overflow: hidden; }
-  #panel-handle { padding: 8px 0 2px; display: flex; justify-content: center; cursor: pointer; }
+  #panel-handle { padding: 10px 0 6px; display: flex; justify-content: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   #panel-handle span { width: 44px; height: 5px; border-radius: 3px; background: var(--line); }
 }
 

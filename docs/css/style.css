@@ -149,3 +149,21 @@ details.op > summary .pct { color: var(--muted); font-size: 12px; white-space: n
 #viewer img { max-width: 100%; max-height: calc(100% - 60px); object-fit: contain; }
 #viewer .vbar { display: flex; gap: 8px; align-items: center; margin-top: 10px; color: #fff; }
 #viewer .vbar button { background: #fff2; color: #fff; border-color: #fff4; }
+
+/* 選択中の路線 */
+#sel-chip {
+  position: absolute; z-index: 4; top: 10px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 120px);
+  background: var(--bg); color: var(--fg); border-radius: 18px; padding: 5px 6px 5px 12px; box-shadow: 0 2px 10px #0003; font-size: 13px;
+}
+@media (min-width: 761px) { #sel-chip { left: calc(var(--panel-w) + 20px); transform: none; } }
+#sel-chip i { width: 18px; height: 4px; border-radius: 2px; background: #1f6feb; flex: none; }
+#sel-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sel-chip button { border: 0; background: var(--soft); border-radius: 50%; width: 24px; height: 24px; padding: 0; line-height: 24px; font-size: 15px; flex: none; }
+.st-label {
+  font-size: 11px; line-height: 1; padding: 2px 4px; border-radius: 3px; white-space: nowrap; pointer-events: none;
+  background: #ffffffd9; color: #1f2328; border: 1px solid #1f6feb55; display: none;
+}
+.st-label.end { display: block; font-weight: 600; border-color: #1f6feb; }
+body.labels-all .st-label { display: block; }
+.line-item a.name { color: var(--fg); text-decoration: none; border-bottom: 1px dotted var(--muted); }

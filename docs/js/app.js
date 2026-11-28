@@ -12,6 +12,7 @@ const pct = (a, b) => (b ? (a / b) * 100 : 0);
 const OK_ORDER = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4 };
 const OK_NAME = { 1: "新幹線", 2: "JR在来線", 3: "公営", 4: "民営", 5: "第三セクター" };
 const COLOR_RIDDEN = "#e4572e";
+const COLOR_SEL = "#1f6feb";
 
 let net;
 let map;
@@ -129,6 +130,12 @@ function initMap(segs) {
       },
     });
     map.addLayer({
+      id: "seg-sel", type: "line", source: "seg",
+      layout: { "line-cap": "round", "line-join": "round" },
+      filter: ["==", ["get", "l"], -1],
+      paint: { "line-color": COLOR_SEL, "line-width": w(3, 6, 10), "line-opacity": 0.55 },
+    });
+    map.addLayer({
       id: "seg-ridden", type: "line", source: "seg",
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
@@ -136,6 +143,12 @@ function initMap(segs) {
         "line-width": w(1.6, 3, 6),
         "line-opacity": ["case", ["boolean", ["feature-state", "r"], false], 1, 0],
       },
+    });
+    map.addLayer({
+      id: "seg-preview", type: "line", source: "seg",
+      layout: { "line-cap": "round", "line-join": "round" },
+      filter: ["in", ["get", "id"], ["literal", []]],
+      paint: { "line-color": COLOR_RIDDEN, "line-width": w(2.5, 4, 7), "line-dasharray": [1.2, 0.8] },
     });
     map.addLayer({
       id: "seg-hit", type: "line", source: "seg",
@@ -162,12 +175,23 @@ function initMap(segs) {
         "circle-stroke-opacity": ["case", ["boolean", ["feature-state", "v"], false], 1, 0],
       },
     });
+    map.addLayer({
+      id: "st-sel", type: "circle", source: "st",
+      filter: ["in", ["get", "g"], ["literal", []]],
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 2.5, 9, 4, 14, 7],
+        "circle-color": ["case", ["boolean", ["feature-state", "v"], false], COLOR_RIDDEN, "#ffffff"],
+        "circle-stroke-color": COLOR_SEL,
+        "circle-stroke-width": 2,
+      },
+    });
     prevRidden = new Set();
     prevVisited = new Set();
     paintMap();
+    map.on("zoom", updateLabelVisibility);
 
     map.on("click", onMapClick);
-    for (const id of ["st-all", "seg-hit"]) {
+    for (const id of ["st-all", "st-sel", "seg-hit"]) {
       map.on("mouseenter", id, () => { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; });
     }
@@ -189,7 +213,7 @@ let popup;
 function onMapClick(e) {
   const pad = 10;
   const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
-  const st = map.getLayer("st-all") && map.getZoom() >= 9 ? map.queryRenderedFeatures(box, { layers: ["st-all"] }) : [];
+  const st = map.queryRenderedFeatures(box, { layers: map.getZoom() >= 9 ? ["st-sel", "st-all"] : ["st-sel"] });
   if (st.length) return showStationPopup(st[0].properties.g, e.lngLat);
   const sg = map.getZoom() >= 8 ? map.queryRenderedFeatures(box, { layers: ["seg-hit"] }) : [];
   if (sg.length) return showSegmentPopup(sg[0].properties.id, e.lngLat);
@@ -272,7 +296,49 @@ function showSegmentPopup(segId, lngLat) {
   });
 }
 
+// ---------------- 路線の選択表示 ----------------
+
+let selLine = null;
+let labelMarkers = [];
+
+/** 路線を青く強調し、駅を表示する。null で解除 */
+function selectLine(line) {
+  if (!map.getLayer("seg-sel")) return;
+  selLine = line;
+  labelMarkers.forEach((m) => m.remove());
+  labelMarkers = [];
+  map.setFilter("seg-sel", ["==", ["get", "l"], line ? line.id : -1]);
+  map.setFilter("st-sel", ["in", ["get", "g"], ["literal", line ? line.st.map((s) => s.g) : []]]);
+  previewRide(null);
+  const chip = $("#sel-chip");
+  if (!line) { chip.classList.add("hidden"); return; }
+  chip.classList.remove("hidden");
+  $("span", chip).textContent = `${line.name}（${line.op}）`;
+  const last = line.st.length - 1;
+  line.st.forEach((s, i) => {
+    const el = document.createElement("div");
+    el.className = "st-label" + (i === 0 || i === last ? " end" : "");
+    el.textContent = s.n;
+    const st = net.stations[s.g];
+    if (!st) return;
+    labelMarkers.push(new maplibregl.Marker({ element: el, anchor: "left", offset: [7, 0] }).setLngLat(st.p).addTo(map));
+  });
+  updateLabelVisibility();
+}
+
+function updateLabelVisibility() {
+  document.body.classList.toggle("labels-all", map.getZoom() >= 10);
+}
+
+/** 乗車登録の予定区間を点線で表示する */
+function previewRide(line, a, b) {
+  if (!map.getLayer("seg-preview")) return;
+  const ids = line && a && b && a !== b ? net.rideSegments(line, a, b) : [];
+  map.setFilter("seg-preview", ["in", ["get", "id"], ["literal", ids]]);
+}
+
 function fitLine(line) {
+  selectLine(line);
   let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
   for (const [id] of line.seg) {
     const c = segCoords.get(id) || [];
@@ -315,7 +381,12 @@ function initPanel() {
     const l = net.lines[+$("#ride-line").value];
     fillStations(l);
     if (l) fitLine(l);
+    else selectLine(null);
   };
+  const onStation = () => previewRide(net.lines[+$("#ride-line").value], $("#ride-from").value, $("#ride-to").value);
+  $("#ride-from").onchange = onStation;
+  $("#ride-to").onchange = onStation;
+  $("#sel-chip button").onclick = () => selectLine(null);
   $("#ride-add").onclick = () => {
     const l = net.lines[+$("#ride-line").value];
     const a = $("#ride-from").value;
@@ -333,6 +404,7 @@ function initPanel() {
       }
     });
     $("#ride-memo").value = "";
+    previewRide(null);
     toast(`${l.name} ${an}〜${bn} を登録しました`);
   };
 
@@ -407,6 +479,7 @@ function setRideForm(l, a, b) {
   if (b) $("#ride-to").value = b;
   showTab("ride");
   fitLine(l);
+  previewRide(l, a, b);
 }
 
 function rideLabel(r) {
@@ -473,7 +546,7 @@ function renderOpBody(d) {
     const open = openStationLists.has(l.id);
     return `<div class="line-item" data-line="${l.id}">
       <div class="head">
-        <div><div class="name">${esc(l.name)}</div><div class="meta">${OK_NAME[l.ok] || ""}・${l.st.length}駅・${fmtKm(l.km)}km・${p.toFixed(0)}%</div></div>
+        <div><a href="#" class="name" data-act="show">${esc(l.name)}</a><div class="meta">${OK_NAME[l.ok] || ""}・${l.st.length}駅・${fmtKm(l.km)}km・${p.toFixed(0)}%</div></div>
         <div class="row" style="margin:0">
           <button class="small" data-act="full">${full ? "全線を解除" : "全線乗車済み"}</button>
           <button class="small" data-act="st">${open ? "閉じる" : "駅"}</button>
@@ -490,6 +563,11 @@ function renderOpBody(d) {
       if (f) removeRide(f[0]);
       else addRide({ line: l.key, a: "*", b: "*", an: "", bn: "" });
     };
+    $('[data-act="show"]', item).onclick = (ev) => {
+      ev.preventDefault();
+      fitLine(l);
+      if (window.innerWidth <= 760) $("#panel").classList.add("collapsed");
+    };
     $('[data-act="st"]', item).onclick = () => {
       if (openStationLists.has(l.id)) openStationLists.delete(l.id);
       else { openStationLists.add(l.id); fitLine(l); }
@@ -501,6 +579,9 @@ function renderOpBody(d) {
     $('[data-act="allst"]', item)?.addEventListener("click", () => {
       const on = !l.st.every((s) => isVisited(s.g));
       batch(() => l.st.forEach((s) => setVisit(s.g, s.n, on)));
+    });
+    item.querySelectorAll(".rf, .rt").forEach((sel) => {
+      sel.onchange = () => { if (selLine !== l) selectLine(l); previewRide(l, $(".rf", item).value, $(".rt", item).value); };
     });
     $('[data-act="range"]', item)?.addEventListener("click", () => {
       const a = $(".rf", item).value;

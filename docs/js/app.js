@@ -591,13 +591,15 @@ function renderOpBody(d) {
       if (f) removeRide(f[0]);
       else addRide({ line: l.key, a: "*", b: "*", an: "", bn: "" });
     };
-    // 路線名（とその下の行）をタップ：地図をその路線へ移動し、駅の一覧も開く
+    // 路線名（とその下の行）をタップ：開いていなければ地図をその路線へ移動して駅の一覧を開く。開いていれば閉じる
     $('[data-act="show"]', item).onclick = () => {
-      fitLine(l);
-      if (!openStationLists.has(l.id)) {
+      if (openStationLists.has(l.id)) {
+        openStationLists.delete(l.id);
+      } else {
         openStationLists.add(l.id);
-        renderOpBody(d);
+        fitLine(l);
       }
+      renderOpBody(d);
     };
     $('[data-act="st"]', item).onclick = () => {
       if (openStationLists.has(l.id)) openStationLists.delete(l.id);

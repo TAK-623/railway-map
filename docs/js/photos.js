@@ -1,5 +1,5 @@
 // 写真：ブラウザで縮小してから、同期用のプライベートリポジトリ photos/ に保存する
-import { getSyncConfig } from "./store.js";
+import { getSyncConfig } from "./store.js?v=__V__";
 
 const MAX_SIDE = 1600;
 const QUALITY = 0.82;

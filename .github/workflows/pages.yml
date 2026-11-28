@@ -23,6 +23,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      # キャッシュ対策：CSS・JS・データのURLにコミットIDを付けて、更新時に必ず新しいものを読ませる
+      - name: Stamp asset version
+        run: |
+          V="${GITHUB_SHA::8}"
+          sed -i "s/__V__/$V/g" docs/index.html docs/js/*.js
+          grep -c "$V" docs/index.html docs/js/*.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs

@@ -1,9 +1,9 @@
-import { Network } from "./graph.js";
+import { Network } from "./graph.js?v=__V__";
 import {
   store, onChange, alive, addRide, updateRide, removeRide, isVisited, setVisit, batch,
   replaceAll, getSyncConfig, setSyncConfig, sync, syncState, addPhoto, removePhoto,
-} from "./store.js";
-import { uploadPhoto, deletePhoto, hydrate, viewer, photosEnabled } from "./photos.js";
+} from "./store.js?v=__V__";
+import { uploadPhoto, deletePhoto, hydrate, viewer, photosEnabled } from "./photos.js?v=__V__";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -27,7 +27,7 @@ const stationIndex = new Map(); // group -> feature id
 
 async function main() {
   const [lines, stations, segs] = await Promise.all(
-    ["data/lines.json", "data/stations.json", "data/segments.geojson"].map((u) => fetch(u).then((r) => r.json())),
+    ["data/lines.json", "data/stations.json", "data/segments.geojson"].map((u) => fetch(`${u}?v=__V__`).then((r) => r.json())),
   );
   net = new Network(lines, stations);
   for (const f of segs.features) segCoords.set(f.properties.id, f.geometry.coordinates);
@@ -311,9 +311,9 @@ function selectLine(line) {
   map.setFilter("st-sel", ["in", ["get", "g"], ["literal", line ? line.st.map((s) => s.g) : []]]);
   previewRide(null);
   const chip = $("#sel-chip");
-  if (!line) { chip.classList.add("hidden"); return; }
-  chip.classList.remove("hidden");
-  $("span", chip).textContent = `${line.name}（${line.op}）`;
+  chip?.classList.toggle("hidden", !line);
+  if (!line) return;
+  if (chip) $("span", chip).textContent = `${line.name}（${line.op}）`;
   const last = line.st.length - 1;
   line.st.forEach((s, i) => {
     const el = document.createElement("div");
@@ -386,7 +386,7 @@ function initPanel() {
   const onStation = () => previewRide(net.lines[+$("#ride-line").value], $("#ride-from").value, $("#ride-to").value);
   $("#ride-from").onchange = onStation;
   $("#ride-to").onchange = onStation;
-  $("#sel-chip button").onclick = () => selectLine(null);
+  $("#sel-chip button")?.addEventListener("click", () => selectLine(null));
   $("#ride-add").onclick = () => {
     const l = net.lines[+$("#ride-line").value];
     const a = $("#ride-from").value;

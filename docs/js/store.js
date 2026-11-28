@@ -192,7 +192,12 @@ export function sync() {
 
 async function doSync(retry = true) {
   const cfg = getSyncConfig();
-  if (!cfg.repo || !cfg.token) { setStatus("同期は未設定です"); return; }
+  if (!cfg.repo || !cfg.token) {
+    const miss = [!cfg.repo && "リポジトリ", !cfg.token && "アクセストークン"].filter(Boolean).join("と");
+    setStatus(`同期は未設定です（${miss}が空欄です）`);
+    return;
+  }
+  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo)) { setStatus("リポジトリは「ユーザー名/リポジトリ名」の形で入れてください（例：tak-623/railway-map-data）"); return; }
   setStatus("同期中…");
   try {
     const res = await gh(cfg, "GET");

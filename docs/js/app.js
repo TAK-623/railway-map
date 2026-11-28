@@ -69,6 +69,7 @@ function refresh() {
 
 function renderAll() {
   paintMap();
+  paintPrefs();
   renderSummary();
   renderLog();
   renderStats();
@@ -108,6 +109,16 @@ function initMap(segs) {
   map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "top-right");
+  map.addControl({
+    onAdd() {
+      const el = document.createElement("div");
+      el.className = "maplibregl-ctrl maplibregl-ctrl-group";
+      el.innerHTML = `<button type="button" id="pref-toggle" title="都道府県の達成率で色分け" aria-label="都道府県の達成率で色分け">県</button>`;
+      el.firstChild.onclick = () => setChoropleth(!choroplethOn);
+      return el;
+    },
+    onRemove() {},
+  }, "top-right");
 
   const stFeatures = [];
   let i = 0;
@@ -189,6 +200,9 @@ function initMap(segs) {
     prevVisited = new Set();
     paintMap();
     map.on("zoom", updateLabelVisibility);
+    let saved = false;
+    try { saved = localStorage.getItem("railmap.choropleth") === "1"; } catch (_) { /* noop */ }
+    if (saved) setChoropleth(true);
 
     map.on("click", onMapClick);
     for (const id of ["st-all", "st-sel", "seg-hit"]) {
@@ -217,6 +231,10 @@ function onMapClick(e) {
   if (st.length) return showStationPopup(st[0].properties.g, e.lngLat);
   const sg = map.getZoom() >= 8 ? map.queryRenderedFeatures(box, { layers: ["seg-hit"] }) : [];
   if (sg.length) return showSegmentPopup(sg[0].properties.id, e.lngLat);
+  if (choroplethOn) {
+    const pf = map.queryRenderedFeatures(e.point, { layers: ["pref-fill"] });
+    if (pf.length) return showPrefPopup(pf[0].id, e.lngLat);
+  }
   if (map.getZoom() < 8) {
     // 引いた状態ではタップした場所へ寄る
     map.easeTo({ center: e.lngLat, zoom: Math.min(map.getZoom() + 2.5, 10) });
@@ -684,6 +702,7 @@ function renderStats() {
 
   out.push(`<h3 class="row" style="justify-content:space-between">都道府県ごと
     <span class="seg-switch small-switch"><button data-psort="code" class="${prefSort === "code" ? "on" : ""}">北から</button><button data-psort="pct" class="${prefSort === "pct" ? "on" : ""}">達成率順</button></span></h3>`);
+  out.push(`<button class="small" id="pref-map-btn" style="margin-bottom:8px">${choroplethOn ? "地図の色分けを消す" : "地図を達成率で色分けする"}</button>`);
   out.push(prefStatsHtml());
 
   out.push(`<h3>事業者ごと（乗車したところ）</h3>`);
@@ -698,6 +717,10 @@ function renderStats() {
   out.push(`<p class="hint">距離は地図データの線の長さから計算した概算です（営業キロとは一致しません）。</p>`);
   const el = $("#tab-stats");
   el.innerHTML = out.join("");
+  $("#pref-map-btn", el).onclick = () => {
+    setChoropleth(!choroplethOn);
+    if (choroplethOn) map.fitBounds([[128.5, 30.5], [146, 45.6]], { padding: window.innerWidth <= 760 ? { top: 30, bottom: window.innerHeight * 0.58, left: 10, right: 10 } : { top: 30, bottom: 30, left: 430, right: 60 }, duration: 600 });
+  };
   el.querySelectorAll("[data-psort]").forEach((b) => {
     b.onclick = () => { prefSort = b.dataset.psort; renderStats(); };
   });
@@ -746,6 +769,60 @@ function prefStatsHtml() {
       <div class="sub">訪問駅 ${r.st} / ${r.stAll}</div>
     </div>`;
   }).join("")}</div><p class="hint">県境をまたぐ区間は、線の長さを県ごとに按分しています。タップするとその都道府県へ移動します。</p>`;
+}
+
+// ---------------- 都道府県の色分け地図 ----------------
+
+let choroplethOn = false;
+let prefsLoaded = null;
+const PREF_STEPS = [0, 10, 25, 50, 75, 100];
+
+async function setChoropleth(on) {
+  choroplethOn = on;
+  try { localStorage.setItem("railmap.choropleth", on ? "1" : "0"); } catch (_) { /* noop */ }
+  $("#pref-toggle")?.classList.toggle("on", on);
+  $("#pref-legend").classList.toggle("hidden", !on);
+  $("#pref-map-btn") && ($("#pref-map-btn").textContent = on ? "地図の色分けを消す" : "地図を達成率で色分けする");
+  if (on && !prefsLoaded) {
+    prefsLoaded = fetch("data/prefs.geojson?v=__V__").then((r) => r.json()).then((geo) => {
+      map.addSource("pref", { type: "geojson", data: geo });
+      const p = ["coalesce", ["feature-state", "p"], 0];
+      map.addLayer({
+        id: "pref-fill", type: "fill", source: "pref",
+        paint: {
+          "fill-color": ["case", ["<=", p, 0], "#d0d7de",
+            ["interpolate", ["linear"], p, 0, "#fde4d8", 10, "#f9b99c", 25, "#f28a63", 50, "#e4572e", 75, "#b8401c", 100, "#7d2a10"]],
+          "fill-opacity": ["case", ["<=", p, 0], 0.25, 0.6],
+        },
+      }, "seg-base");
+      map.addLayer({
+        id: "pref-line", type: "line", source: "pref",
+        paint: { "line-color": "#57606a", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.5, 9, 1.2], "line-opacity": 0.6 },
+      }, "seg-base");
+    });
+  }
+  if (prefsLoaded) await prefsLoaded;
+  for (const id of ["pref-fill", "pref-line"]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  }
+  paintPrefs();
+}
+
+function paintPrefs() {
+  if (!choroplethOn || !map?.getSource("pref")) return;
+  for (const r of prefStats()) map.setFeatureState({ source: "pref", id: r.c }, { p: pct(r.km, r.kmAll) });
+}
+
+function showPrefPopup(c, lngLat) {
+  const r = prefStats().find((x) => x.c === c);
+  if (!r) return;
+  openPopup(lngLat, `<div class="pop">
+    <h4>${esc(r.name)}</h4>
+    <div class="lines">乗車 ${fmtKm(r.km)} / ${fmtKm(r.kmAll)} km（${pct(r.km, r.kmAll).toFixed(1)}%）<br>訪問駅 ${r.st} / ${r.stAll}</div>
+    <div class="row"><button class="small" id="pz">この都道府県へ移動</button></div>
+  </div>`, (el) => {
+    $("#pz", el).onclick = () => { popup.remove(); fitPref(c); };
+  });
 }
 
 function fitPref(c) {

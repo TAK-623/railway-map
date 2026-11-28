@@ -11,6 +11,7 @@
     lines.json    各区間 seg の5番目の要素に [[都道府県コード, km], ...]
                   （区間を約0.5kmおきの点で調べ、県境をまたぐ区間は長さを按分）
     stations.json 各駅に "pf": 都道府県コード
+    prefs.geojson 色分け地図用の都道府県の形（簡略化済み。隣の県と境界を共有）
 """
 from __future__ import annotations
 
@@ -111,6 +112,7 @@ def main(n03: Path):
     for k, c in zip(keys, spf):
         stations[k]["pf"] = int(c)
 
+    build_outlines(polys, codes)
     dump(DATA / "lines.json", lines_json)
     dump(DATA / "stations.json", stations)
     tot = defaultdict(float)
@@ -119,6 +121,22 @@ def main(n03: Path):
             for c, km in seg[4]:
                 tot[c] += km
     print("km by pref:", {c: round(v) for c, v in sorted(tot.items())})
+
+
+def build_outlines(polys, codes, min_area=3e-5, tol=0.004):
+    """都道府県ごとに市区町村をまとめ、境界を共有したまま簡略化して prefs.geojson に書く。"""
+    geoms = []
+    for c in range(1, 48):
+        parts = [p for p, k in zip(polys, codes) if k == c and p.area >= min_area]
+        geoms.append(shapely.union_all(shapely.make_valid(np.array(parts))))
+        print(f"union {c:02d}", end="\r")
+    simple = shapely.coverage_simplify(np.array(geoms), tol)
+    feats = []
+    for c, g in enumerate(simple, start=1):
+        g = shapely.set_precision(g, 0.0001)
+        feats.append({"type": "Feature", "id": c, "properties": {"c": c}, "geometry": shapely.geometry.mapping(g)})
+    dump(DATA / "prefs.geojson", {"type": "FeatureCollection", "features": feats})
+    print("prefs.geojson", (DATA / "prefs.geojson").stat().st_size // 1024, "KB")
 
 
 def dump(path, obj):

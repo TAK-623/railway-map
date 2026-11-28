@@ -74,12 +74,31 @@ export function isVisited(g) {
 export function setVisit(g, name, on, memo) {
   const cur = store.data.visits[g];
   if (on) {
-    store.data.visits[g] = { n: name, memo: memo ?? (cur && !cur.del ? cur.memo : "") ?? "", t: Date.now() };
+    const keep = cur && !cur.del ? cur : {};
+    store.data.visits[g] = { n: name, memo: memo ?? keep.memo ?? "", ...(keep.photos ? { photos: keep.photos } : {}), t: Date.now() };
   } else if (cur && !cur.del) {
     store.data.visits[g] = { n: name, del: true, t: Date.now() };
   } else {
     return;
   }
+  commit();
+}
+
+/** 写真のパスを記録に追加・削除する（kind は "rides" か "visits"） */
+export function addPhoto(kind, id, path, name) {
+  let r = store.data[kind][id];
+  if (kind === "visits" && (!r || r.del)) r = store.data.visits[id] = { n: name, memo: "" };
+  if (!r || r.del) return;
+  r.photos = [...(r.photos || []), path];
+  r.t = Date.now();
+  commit();
+}
+
+export function removePhoto(kind, id, path) {
+  const r = store.data[kind][id];
+  if (!r || !r.photos) return;
+  r.photos = r.photos.filter((p) => p !== path);
+  r.t = Date.now();
   commit();
 }
 

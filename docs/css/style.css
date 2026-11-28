@@ -128,3 +128,24 @@ details.op > summary .pct { color: var(--muted); font-size: 12px; white-space: n
 .pop textarea { font-size: 14px; }
 .pop .row { margin-top: 8px; }
 .pop button { font-size: 13px; }
+
+/* 駅名検索 */
+#searchbox { padding: 0 14px 6px; position: relative; }
+#search { margin: 0; padding: 6px 10px; }
+#search-results { position: absolute; left: 14px; right: 14px; top: 100%; z-index: 3; background: var(--bg); border-radius: 0 0 8px 8px; box-shadow: 0 6px 12px #0003; max-height: 45vh; overflow-y: auto; }
+#search-results:empty { display: none; }
+#search-results button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 8px 10px; }
+#search-results p { margin: 0; padding: 8px 10px; }
+@media (max-width: 760px) {
+  #panel.collapsed { height: 168px; }
+}
+
+/* 写真 */
+.photos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.photos img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--soft); cursor: pointer; border: 1px solid var(--line); }
+.photos img.broken { opacity: .4; }
+.addphoto { margin: 0; display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border: 1px dashed var(--line); border-radius: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+#viewer { position: fixed; inset: 0; z-index: 50; background: #000d; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
+#viewer img { max-width: 100%; max-height: calc(100% - 60px); object-fit: contain; }
+#viewer .vbar { display: flex; gap: 8px; align-items: center; margin-top: 10px; color: #fff; }
+#viewer .vbar button { background: #fff2; color: #fff; border-color: #fff4; }

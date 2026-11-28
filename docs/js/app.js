@@ -1,8 +1,9 @@
 import { Network } from "./graph.js";
 import {
   store, onChange, alive, addRide, updateRide, removeRide, isVisited, setVisit, batch,
-  replaceAll, getSyncConfig, setSyncConfig, sync, syncState,
+  replaceAll, getSyncConfig, setSyncConfig, sync, syncState, addPhoto, removePhoto,
 } from "./store.js";
+import { uploadPhoto, deletePhoto, hydrate, viewer, photosEnabled } from "./photos.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -34,6 +35,7 @@ async function main() {
 
   initMap(segs);
   initPanel();
+  initSearch();
   onChange(refresh);
   syncState.onStatus = (s) => { $("#sync-status").textContent = s; };
   computeRidden();
@@ -210,10 +212,18 @@ function showStationPopup(g, lngLat) {
     <div class="lines">${lines.map((l) => esc(lineLabel(l))).join("<br>")}</div>
     <label class="check"><input type="checkbox" id="pv" ${visited ? "checked" : ""}> 訪問済み（乗り降りした）</label>
     <label>メモ<textarea id="pm" rows="2">${esc(visited ? v.memo : "")}</textarea></label>
+    ${photoStrip("visits", g, visited ? v : null)}
     <div class="row">${lines.map((l) => `<button class="small" data-line="${l.id}">${esc(l.name)}で乗車登録</button>`).join("")}</div>
   </div>`;
   openPopup(lngLat, html, (el) => {
-    $("#pv", el).onchange = (ev) => setVisit(g, s.n, ev.target.checked, $("#pm", el).value);
+    $("#pv", el).onchange = (ev) => {
+      if (!ev.target.checked && (v?.photos?.length) && !confirm("この駅の写真の記録も外れます。よろしいですか？")) {
+        ev.target.checked = true;
+        return;
+      }
+      setVisit(g, s.n, ev.target.checked, $("#pm", el).value);
+    };
+    bindPhotos(el, s.n, () => showStationPopup(g, lngLat));
     $("#pm", el).onchange = (ev) => {
       setVisit(g, s.n, true, ev.target.value);
       $("#pv", el).checked = true;
@@ -514,15 +524,18 @@ function renderLog() {
         <span class="row" style="margin:0"><button class="small" data-memo="${id}">メモ</button><button class="small danger" data-del="${id}">削除</button></span></div>
       <div class="meta hint">${esc(r.line.split("|")[0])}</div>
       ${r.memo ? `<div class="memo">${esc(r.memo)}</div>` : ""}
+      ${photoStrip("rides", id, r)}
     </div>`).join("") : `<p class="hint">まだありません</p>`;
   const visits = alive(store.data.visits).sort((a, b) => b[1].t - a[1].t);
   $("#log-visits").innerHTML = visits.length ? visits.map(([g, v]) => `<div class="log-item">
       <div class="head"><a href="#" data-go="${g}">${esc(v.n)}</a>
         <span class="row" style="margin:0"><button class="small" data-vmemo="${g}">メモ</button><button class="small danger" data-vdel="${g}">削除</button></span></div>
       ${v.memo ? `<div class="memo">${esc(v.memo)}</div>` : ""}
+      ${photoStrip("visits", g, v)}
     </div>`).join("") : `<p class="hint">まだありません</p>`;
 
   const el = $("#tab-log");
+  bindPhotos(el);
   el.querySelectorAll("[data-del]").forEach((b) => {
     b.onclick = () => { if (confirm("この乗車記録を削除しますか？")) removeRide(b.dataset.del); };
   });
@@ -545,14 +558,7 @@ function renderLog() {
     };
   });
   el.querySelectorAll("[data-go]").forEach((a) => {
-    a.onclick = (ev) => {
-      ev.preventDefault();
-      const s = net.stations[a.dataset.go];
-      if (!s) return;
-      map.flyTo({ center: s.p, zoom: 13 });
-      if (window.innerWidth <= 760) $("#panel").classList.add("collapsed");
-      map.once("moveend", () => showStationPopup(a.dataset.go, s.p));
-    };
+    a.onclick = (ev) => { ev.preventDefault(); goStation(a.dataset.go); };
   });
 }
 
@@ -586,6 +592,89 @@ function renderStats() {
   out.push(rows.length ? rows.map(([op, d, t]) => bar(op, d, t)).join("") : `<p class="hint">まだありません</p>`);
   out.push(`<p class="hint">距離は地図データの線の長さから計算した概算です（営業キロとは一致しません）。</p>`);
   $("#tab-stats").innerHTML = out.join("");
+}
+
+// ---------------- 写真 ----------------
+
+function photoStrip(kind, id, rec) {
+  const ps = rec?.photos || [];
+  return `<div class="photos" data-kind="${kind}" data-id="${esc(id)}">
+    ${ps.map((p, i) => `<img data-photo="${esc(p)}" data-i="${i}" alt="">`).join("")}
+    <label class="addphoto" title="写真を追加">＋写真<input type="file" accept="image/*" multiple hidden></label>
+  </div>`;
+}
+
+/** el の中の写真欄にイベントを付ける。name は訪問駅の駅名（未訪問なら写真追加で訪問済みにする） */
+function bindPhotos(el, name, after) {
+  el.querySelectorAll(".photos").forEach((box) => {
+    const { kind, id } = box.dataset;
+    hydrate(box);
+    box.querySelectorAll("img[data-photo]").forEach((img) => {
+      img.onclick = () => {
+        const ps = store.data[kind][id]?.photos || [];
+        viewer(ps, +img.dataset.i, async (path) => {
+          try {
+            await deletePhoto(path);
+            removePhoto(kind, id, path);
+            after?.();
+          } catch (e) { alert(e.message); }
+        });
+      };
+    });
+    box.querySelector("input[type=file]").onchange = async (ev) => {
+      const files = [...ev.target.files];
+      ev.target.value = "";
+      if (!files.length) return;
+      if (!photosEnabled()) return alert("写真を保存するには、先に「設定」タブで同期を設定してください");
+      toast(`写真をアップロード中…（${files.length}枚）`);
+      try {
+        for (const f of files) addPhoto(kind, id, await uploadPhoto(f), name);
+        toast("写真を追加しました");
+        after?.();
+      } catch (e) { alert(e.message); }
+    };
+  });
+}
+
+// ---------------- 駅名検索 ----------------
+
+function initSearch() {
+  const input = $("#search");
+  const list = $("#search-results");
+  const groups = Object.entries(net.stations);
+  const norm = (t) => t.normalize("NFKC").replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
+  input.oninput = () => {
+    const q = norm(input.value.trim());
+    if (!q) { list.innerHTML = ""; return; }
+    const hits = [];
+    for (const [g, st] of groups) {
+      const n = norm(st.n);
+      if (n.includes(q)) hits.push([n === q ? 0 : n.startsWith(q) ? 1 : 2, g, st]);
+    }
+    hits.sort((a, b) => a[0] - b[0] || a[2].n.length - b[2].n.length);
+    list.innerHTML = hits.slice(0, 30).map(([, g, st]) => {
+      const ls = st.l.map((id) => net.lines[id]);
+      const ops = [...new Set(ls.map((l) => l.op))].join("・");
+      return `<button data-g="${g}"><b>${esc(st.n)}</b> <span class="hint">${esc(ops)}</span>${isVisited(g) ? " ✔" : ""}</button>`;
+    }).join("") || `<p class="hint">見つかりません</p>`;
+    list.querySelectorAll("[data-g]").forEach((b) => {
+      b.onclick = () => {
+        const g = b.dataset.g;
+        list.innerHTML = "";
+        input.value = "";
+        input.blur();
+        goStation(g);
+      };
+    });
+  };
+}
+
+function goStation(g) {
+  const s = net.stations[g];
+  if (!s) return;
+  if (window.innerWidth <= 760) $("#panel").classList.add("collapsed");
+  map.flyTo({ center: s.p, zoom: Math.max(map.getZoom(), 13) });
+  map.once("moveend", () => showStationPopup(g, s.p));
 }
 
 let toastTimer;

@@ -76,7 +76,7 @@ label.check { display: flex; gap: 6px; align-items: center; }
 select, input, textarea, button, .button {
   font: inherit; color: var(--fg);
 }
-select, input:not([type=checkbox]), textarea {
+select, input:not([type=checkbox]):not([type=radio]), textarea {
   display: block; width: 100%; margin-top: 4px; padding: 8px;
   border: 1px solid var(--line); border-radius: 6px; background: var(--soft);
   font-size: 16px; /* iOSで拡大されないように */
@@ -201,3 +201,19 @@ body.labels-all .st-label { display: block; }
 #pref-legend .scale { display: flex; }
 #pref-legend .scale i { width: 22px; height: 9px; }
 #pref-legend .lab { display: flex; justify-content: space-between; padding-left: 16px; color: var(--muted); }
+
+/* 経路の候補・取り消し */
+.cands { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.cand { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); cursor: pointer; }
+.cand.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.cand input { margin-top: 3px; }
+#trip-result li button { margin: 4px 0 2px; display: block; }
+#toast {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; display: none;
+  align-items: center; gap: 12px; background: #1f2328; color: #fff; padding: 8px 10px 8px 14px; border-radius: 8px;
+  font-size: 14px; box-shadow: 0 2px 10px #0004; max-width: 92vw;
+}
+#toast button { background: none; border: 1px solid #fff6; color: #ffd8cc; padding: 4px 10px; white-space: nowrap; font-weight: 600; }
+.trip-block { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 0; margin: 8px 0; }
+.trip-block > .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.trip-block .log-item:last-child { border-bottom: 0; }

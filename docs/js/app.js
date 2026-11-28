@@ -53,7 +53,7 @@ function computeRidden() {
   for (const [, r] of alive(store.data.rides)) {
     const line = net.byKey.get(r.line);
     if (!line) continue;
-    for (const id of net.rideSegments(line, r.a, r.b)) ridden.add(id);
+    for (const id of net.segsOfRide(line, r)) ridden.add(id);
   }
   riddenKmByLine = new Map();
   for (const id of ridden) {
@@ -290,7 +290,7 @@ function showStationPopup(g, lngLat) {
 
 function showSegmentPopup(segId, lngLat) {
   const [a, b, line] = net.nearestStations(segId);
-  const covering = alive(store.data.rides).filter(([, r]) => r.line === line.key && net.rideSegments(line, r.a, r.b).includes(segId));
+  const covering = alive(store.data.rides).filter(([, r]) => r.line === line.key && net.segsOfRide(line, r).includes(segId));
   const an = a ? net.stationName(line, a) : "?";
   const bn = b ? net.stationName(line, b) : "?";
   const html = `<div class="pop">
@@ -304,7 +304,7 @@ function showSegmentPopup(segId, lngLat) {
   </div>`;
   openPopup(lngLat, html, (el) => {
     $("#pr", el)?.addEventListener("click", () => {
-      addRide({ line: line.key, a, b, an, bn });
+      withUndo(() => addRide({ line: line.key, a, b, an, bn }), `${line.name} ${an}〜${bn} を登録しました`);
       popup.remove();
     });
     $("#pf", el).onclick = () => { setRideForm(line, a, b); popup.remove(); };
@@ -349,6 +349,25 @@ function updateLabelVisibility() {
 }
 
 /** 乗車登録の予定区間を点線で表示する */
+/** 1つの路線モード：予定区間の表示と、環状線などの「反対回り」ボタン */
+let singleVia = null;
+function updateSingle() {
+  const l = net.lines[+$("#ride-line").value];
+  const a = $("#ride-from").value;
+  const b = $("#ride-to").value;
+  const box = $("#single-alt");
+  box.innerHTML = "";
+  if (!l || !a || !b || a === b) { previewRide(null); return; }
+  const r = { a, b, ...(singleVia ? { v: singleVia } : {}) };
+  previewIds(net.segsOfRide(l, r));
+  const alt = net.altVia(l, r);
+  if (alt) {
+    const now = singleVia && net.needsVia(l, r) ? `今は${esc(net.stationName(l, singleVia))}経由。` : "";
+    box.innerHTML = `<span class="hint">${now}回り方が違うときは</span> <button class="small" type="button">反対回り（${esc(net.stationName(l, alt))}経由）にする</button>`;
+    $("button", box).onclick = () => { singleVia = alt; updateSingle(); };
+  }
+}
+
 function previewRide(line, a, b) {
   previewIds(line && a && b && a !== b ? net.rideSegments(line, a, b) : []);
 }
@@ -405,10 +424,12 @@ function initPanel() {
   $("#ride-line").onchange = () => {
     const l = net.lines[+$("#ride-line").value];
     fillStations(l);
+    singleVia = null;
+    updateSingle();
     if (l) fitLine(l);
     else selectLine(null);
   };
-  const onStation = () => previewRide(net.lines[+$("#ride-line").value], $("#ride-from").value, $("#ride-to").value);
+  const onStation = () => { singleVia = null; updateSingle(); };
   $("#ride-from").onchange = onStation;
   $("#ride-to").onchange = onStation;
   $("#sel-chip button")?.addEventListener("click", () => selectLine(null));
@@ -423,16 +444,16 @@ function initPanel() {
     if (!net.rideSegments(l, a, b).length) return alert("この2駅の間の線路がデータ上つながっていません。区間を分けて登録してください。");
     const an = net.stationName(l, a);
     const bn = net.stationName(l, b);
-    batch(() => {
-      addRide({ line: l.key, a, b, an, bn, memo: $("#ride-memo").value.trim() });
+    const v = singleVia && net.needsVia(l, { a, b, v: singleVia }) ? singleVia : undefined;
+    withUndo(() => {
+      addRide({ line: l.key, a, b, an, bn, ...(v ? { v } : {}), memo: $("#ride-memo").value.trim() });
       if ($("#ride-visit").checked) {
         setVisit(net.codeGroup.get(`${l.id}:${a}`), an, true);
         setVisit(net.codeGroup.get(`${l.id}:${b}`), bn, true);
       }
-    });
+    }, `${l.name} ${an}〜${bn} を登録しました`);
     $("#ride-memo").value = "";
     previewRide(null);
-    toast(`${l.name} ${an}〜${bn} を登録しました`);
   };
 
   // 一括入力
@@ -507,12 +528,16 @@ function setRideForm(l, a, b) {
   if (b) $("#ride-to").value = b;
   showTab("ride");
   fitLine(l);
-  previewRide(l, a, b);
+  singleVia = null;
+  updateSingle();
 }
 
 function rideLabel(r) {
   const [, name] = r.line.split("|");
-  return r.a === "*" ? `${name}（全線）` : `${name} ${r.an}〜${r.bn}`;
+  if (r.a === "*") return `${name}（全線）`;
+  const l = net.byKey.get(r.line);
+  const via = r.v && l ? `（${net.stationName(l, r.v)}経由）` : "";
+  return `${name} ${r.an}〜${r.bn}${via}`;
 }
 
 function renderSummary() {
@@ -589,7 +614,7 @@ function renderOpBody(d) {
     $('[data-act="full"]', item).onclick = () => {
       const f = lineFull(l);
       if (f) removeRide(f[0]);
-      else addRide({ line: l.key, a: "*", b: "*", an: "", bn: "" });
+      else withUndo(() => addRide({ line: l.key, a: "*", b: "*", an: "", bn: "" }), `${l.name} を全線乗車済みにしました`);
     };
     // 路線名（とその下の行）をタップ：開いていなければ地図をその路線へ移動して駅の一覧を開く。開いていれば閉じる
     $('[data-act="show"]', item).onclick = () => {
@@ -621,7 +646,7 @@ function renderOpBody(d) {
       const b = $(".rt", item).value;
       if (!a || !b || a === b) return alert("乗った駅と降りた駅を選んでください");
       if (!net.rideSegments(l, a, b).length) return alert("この2駅の間の線路がデータ上つながっていません");
-      addRide({ line: l.key, a, b, an: net.stationName(l, a), bn: net.stationName(l, b) });
+      withUndo(() => addRide({ line: l.key, a, b, an: net.stationName(l, a), bn: net.stationName(l, b) }), `${l.name} ${net.stationName(l, a)}〜${net.stationName(l, b)} を登録しました`);
     });
   });
 }
@@ -640,13 +665,30 @@ function stationEditor(l) {
 // 記録一覧
 function renderLog() {
   const rides = alive(store.data.rides).sort((a, b) => b[1].t - a[1].t);
-  $("#log-rides").innerHTML = rides.length ? rides.map(([id, r]) => `<div class="log-item">
+  // 乗り継ぎで登録したものは旅行ごとにまとめる
+  const trips = new Map();
+  for (const [id, r] of rides) if (r.trip) { if (!trips.has(r.trip)) trips.set(r.trip, []); trips.get(r.trip).push([id, r]); }
+  const shown = new Set();
+  const rideItem = ([id, r]) => `<div class="log-item">
       <div class="head"><span>${esc(rideLabel(r))}</span>
         <span class="row" style="margin:0"><button class="small" data-memo="${id}">メモ</button><button class="small danger" data-del="${id}">削除</button></span></div>
       <div class="meta hint">${esc(r.line.split("|")[0])}</div>
       ${r.memo ? `<div class="memo">${esc(r.memo)}</div>` : ""}
       ${photoStrip("rides", id, r)}
-    </div>`).join("") : `<p class="hint">まだありません</p>`;
+    </div>`;
+  const blocks = [];
+  for (const entry of rides) {
+    const r = entry[1];
+    if (r.trip && trips.get(r.trip).length > 1) {
+      if (shown.has(r.trip)) continue;
+      shown.add(r.trip);
+      const legs = trips.get(r.trip).sort((x, y) => (x[1].ti ?? 0) - (y[1].ti ?? 0));
+      const title = r.tf && r.tt ? `${r.tf} → ${r.tt}` : `${legs[0][1].an} → ${legs[legs.length - 1][1].bn}`;
+      blocks.push(`<div class="trip-block"><div class="head"><b>乗り継ぎ：${esc(title)}</b>
+        <button class="small danger" data-deltrip="${esc(r.trip)}">まとめて削除</button></div>${legs.map(rideItem).join("")}</div>`);
+    } else blocks.push(rideItem(entry));
+  }
+  $("#log-rides").innerHTML = blocks.length ? blocks.join("") : `<p class="hint">まだありません</p>`;
   const visits = alive(store.data.visits).sort((a, b) => b[1].t - a[1].t);
   $("#log-visits").innerHTML = visits.length ? visits.map(([g, v]) => `<div class="log-item">
       <div class="head"><a href="#" data-go="${g}">${esc(v.n)}</a>
@@ -657,6 +699,12 @@ function renderLog() {
 
   const el = $("#tab-log");
   bindPhotos(el);
+  el.querySelectorAll("[data-deltrip]").forEach((b) => {
+    b.onclick = () => {
+      const ids = alive(store.data.rides).filter(([, r]) => r.trip === b.dataset.deltrip).map(([id]) => id);
+      if (confirm(`この乗り継ぎの${ids.length}区間をまとめて削除しますか？`)) batch(() => ids.forEach((id) => removeRide(id)));
+    };
+  });
   el.querySelectorAll("[data-del]").forEach((b) => {
     b.onclick = () => { if (confirm("この乗車記録を削除しますか？")) removeRide(b.dataset.del); };
   });
@@ -909,26 +957,49 @@ function tripStations() {
   return boxes.map((b) => $("input", b).dataset.g || null);
 }
 
+let tripCands = [];
+let tripSel = 0;
+
 function updateTrip() {
   tripLegs = null;
+  tripCands = [];
   const out = $("#trip-result");
   const gs = tripStations();
   if (!gs[0] || !gs[gs.length - 1]) { out.innerHTML = ""; previewIds([]); return; }
   if (gs.includes(null)) { out.textContent = "経由駅を候補から選んでください"; previewIds([]); return; }
-  const legs = net.route(gs, { shinkansen: $("#trip-shinkansen").checked });
-  if (!legs || !legs.length) { out.textContent = "経路が見つかりませんでした（線路がつながっていない可能性があります）"; previewIds([]); return; }
-  tripLegs = legs;
-  const ids = [];
-  let km = 0;
-  const items = legs.map((x) => {
-    const segs = net.rideSegments(x.lineObj, x.a, x.b);
-    ids.push(...segs);
-    km += segs.reduce((a, id) => a + net.segLen.get(id), 0);
-    return `<li>${esc(x.lineObj.name)}　${esc(net.stationName(x.lineObj, x.a))} → ${esc(net.stationName(x.lineObj, x.b))}<span class="hint">（${esc(x.lineObj.op)}）</span></li>`;
+  tripCands = net.routes(gs, { shinkansen: $("#trip-shinkansen").checked });
+  if (!tripCands.length) { out.textContent = "経路が見つかりませんでした（線路がつながっていない可能性があります）"; previewIds([]); return; }
+  tripSel = 0;
+  renderTrip(true);
+}
+
+function legSegs(x) { return net.segsOfRide(x.lineObj, x); }
+
+function renderTrip(fit) {
+  const out = $("#trip-result");
+  const cand = tripCands[tripSel];
+  tripLegs = cand.legs;
+  cand.ids = [...new Set(tripLegs.flatMap(legSegs))];
+  cand.km = cand.ids.reduce((a, id) => a + net.segLen.get(id), 0);
+  const list = tripCands.length > 1 ? `<div class="cands">${tripCands.map((c, i) => `
+    <label class="cand ${i === tripSel ? "on" : ""}"><input type="radio" name="cand" value="${i}" ${i === tripSel ? "checked" : ""}>
+      <span><b>候補${i + 1}</b>（約${fmtKm(c.km)}km）<br><span class="hint">${esc(c.legs.map((x) => x.lineObj.name).join(" → "))}</span></span></label>`).join("")}</div>` : "";
+  const items = tripLegs.map((x, i) => {
+    const via = x.v && net.needsVia(x.lineObj, x) ? `（${esc(net.stationName(x.lineObj, x.v))}経由）` : "";
+    const alt = net.altVia(x.lineObj, x);
+    return `<li>${esc(x.lineObj.name)}　${esc(net.stationName(x.lineObj, x.a))} → ${esc(net.stationName(x.lineObj, x.b))}${via}<span class="hint">（${esc(x.lineObj.op)}）</span>
+      ${alt ? `<button class="small" data-alt="${i}" data-v="${alt}">反対回り（${esc(net.stationName(x.lineObj, alt))}経由）</button>` : ""}</li>`;
   });
-  out.innerHTML = `経路（約${fmtKm(km)}km）<ol>${items.join("")}</ol>`;
-  previewIds(ids);
-  fitSegs(ids);
+  out.innerHTML = `${list}<div>選んだ経路（約${fmtKm(cand.km)}km）</div><ol>${items.join("")}</ol>
+    <p class="hint">思った経路と違うときは、候補を切り替えるか、「反対回り」や経由駅の追加で直せます。</p>`;
+  out.querySelectorAll('input[name="cand"]').forEach((r) => {
+    r.onchange = () => { tripSel = +r.value; renderTrip(true); };
+  });
+  out.querySelectorAll("[data-alt]").forEach((b) => {
+    b.onclick = () => { tripLegs[+b.dataset.alt].v = b.dataset.v; renderTrip(false); };
+  });
+  previewIds(cand.ids);
+  if (fit) fitSegs(cand.ids);
 }
 
 function addTrip() {
@@ -937,22 +1008,45 @@ function addTrip() {
   const trip = Date.now().toString(36);
   const first = tripLegs[0];
   const last = tripLegs[tripLegs.length - 1];
-  batch(() => {
+  const fromN = net.stationName(first.lineObj, first.a);
+  const toN = net.stationName(last.lineObj, last.b);
+  withUndo(() => {
     tripLegs.forEach((x, i) => {
       addRide({
         line: x.line, a: x.a, b: x.b,
+        ...(x.v && net.needsVia(x.lineObj, x) ? { v: x.v } : {}),
         an: net.stationName(x.lineObj, x.a), bn: net.stationName(x.lineObj, x.b),
-        memo: i === 0 ? memo : "", trip,
+        memo: i === 0 ? memo : "", trip, ti: i, tf: fromN, tt: toN,
       });
     });
     if ($("#ride-visit").checked) {
-      setVisit(net.codeGroup.get(`${first.lineObj.id}:${first.a}`), net.stationName(first.lineObj, first.a), true);
-      setVisit(net.codeGroup.get(`${last.lineObj.id}:${last.b}`), net.stationName(last.lineObj, last.b), true);
+      setVisit(net.codeGroup.get(`${first.lineObj.id}:${first.a}`), fromN, true);
+      setVisit(net.codeGroup.get(`${last.lineObj.id}:${last.b}`), toN, true);
     }
-  });
-  toast(`${tripLegs.length}区間を登録しました`);
+  }, `${fromN}→${toN}（${tripLegs.length}区間）を登録しました`);
   $("#ride-memo").value = "";
   previewIds([]);
+}
+
+// ---------------- 取り消し ----------------
+
+/** fn の中で増えた乗車記録・訪問駅を、トーストの「取り消す」で元に戻せるようにする */
+function withUndo(fn, msg) {
+  const ridesBefore = new Set(alive(store.data.rides).map(([id]) => id));
+  const visitsBefore = new Set(alive(store.data.visits).map(([g]) => g));
+  batch(fn);
+  const newRides = alive(store.data.rides).map(([id]) => id).filter((id) => !ridesBefore.has(id));
+  const newVisits = alive(store.data.visits).filter(([g]) => !visitsBefore.has(g));
+  toast(msg, {
+    label: "取り消す",
+    run: () => {
+      batch(() => {
+        newRides.forEach((id) => removeRide(id));
+        newVisits.forEach(([g, v]) => setVisit(g, v.n, false));
+      });
+      toast("取り消しました");
+    },
+  });
 }
 
 // ---------------- 写真 ----------------
@@ -1050,18 +1144,18 @@ function goStation(g) {
 }
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, action) {
   let el = $("#toast");
   if (!el) {
     el = document.createElement("div");
     el.id = "toast";
-    el.style.cssText = "position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:20;background:#1f2328;color:#fff;padding:8px 14px;border-radius:6px;font-size:14px;box-shadow:0 2px 10px #0004;max-width:90vw";
     document.body.appendChild(el);
   }
-  el.textContent = msg;
-  el.style.display = "block";
+  el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ""}`;
+  if (action) $("button", el).onclick = () => { el.style.display = "none"; action.run(); };
+  el.style.display = "flex";
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.style.display = "none"; }, 2500);
+  toastTimer = setTimeout(() => { el.style.display = "none"; }, action ? 8000 : 2500);
 }
 
 main().catch((e) => {

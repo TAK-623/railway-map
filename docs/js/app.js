@@ -632,7 +632,16 @@ function renderOpBody(d) {
       renderOpBody(d);
     };
     item.querySelectorAll("input[data-g]").forEach((cb) => {
-      cb.onchange = () => setVisit(cb.dataset.g, cb.dataset.n, cb.checked);
+      cb.onchange = () => {
+        if (cb.checked && extendOn()) extendToStation(l, cb.dataset.c, cb.dataset.g, cb.dataset.n);
+        else setVisit(cb.dataset.g, cb.dataset.n, cb.checked);
+      };
+    });
+    item.querySelectorAll("input.extend").forEach((x) => {
+      x.onchange = () => {
+        try { localStorage.setItem("railmap.extend", x.checked ? "1" : "0"); } catch (_) { /* noop */ }
+        document.querySelectorAll("input.extend").forEach((y) => { y.checked = x.checked; });
+      };
     });
     $('[data-act="allst"]', item)?.addEventListener("click", () => {
       const on = !l.st.every((s) => isVisited(s.g));
@@ -659,7 +668,45 @@ function stationEditor(l) {
       <button class="small" data-act="range">区間を追加</button>
     </div>
     <div class="row" style="margin-top:8px"><span class="hint">訪問した駅にチェック</span><button class="small" data-act="allst">全駅を切り替え</button></div>
-    <div class="st-list">${l.st.map((s) => `<label><input type="checkbox" data-g="${s.g}" data-n="${esc(s.n)}" ${isVisited(s.g) ? "checked" : ""}>${esc(s.n)}</label>`).join("")}</div>`;
+    <label class="check extend-row"><input type="checkbox" class="extend" ${extendOn() ? "checked" : ""}> チェックした駅まで赤い線を伸ばす（この路線の一番近い乗車済み・訪問済みの駅から）</label>
+    <div class="st-list">${l.st.map((s) => `<label><input type="checkbox" data-g="${s.g}" data-c="${s.c}" data-n="${esc(s.n)}" ${isVisited(s.g) ? "checked" : ""}>${esc(s.n)}</label>`).join("")}</div>`;
+}
+
+function extendOn() {
+  try { return localStorage.getItem("railmap.extend") !== "0"; } catch (_) { return true; }
+}
+
+/**
+ * 駅を訪問済みにし、同じ路線で一番近い「乗車済みの区間にかかる駅」または「訪問済みの駅」から
+ * その駅までを乗車済みにする（見つからなければ訪問済みにするだけ）
+ */
+function extendToStation(l, code, g, name) {
+  const target = "s:" + code;
+  const anchors = new Set();
+  for (const s2 of l.st) if (s2.c !== code && isVisited(s2.g)) anchors.add("s:" + s2.c);
+  for (const [id, u, v] of l.seg) {
+    if (!ridden.has(id)) continue;
+    if (u.startsWith("s:")) anchors.add(u);
+    if (v.startsWith("s:")) anchors.add(v);
+  }
+  anchors.delete(target);
+  const already = ridden.size && l.seg.some(([id, u, v]) => ridden.has(id) && u === target && v === target);
+  const { dist } = Network.dijkstra(net.graph(l), target);
+  let from = null;
+  let best = Infinity;
+  for (const n of anchors) {
+    const d = dist.get(n);
+    if (d !== undefined && d < best) { best = d; from = n.slice(2); }
+  }
+  if (!from || already) {
+    withUndo(() => setVisit(g, name, true), `${name} を訪問済みにしました`);
+    return;
+  }
+  const fn = net.stationName(l, from);
+  withUndo(() => {
+    setVisit(g, name, true);
+    addRide({ line: l.key, a: from, b: code, an: fn, bn: name });
+  }, `${l.name} ${fn}〜${name} まで線を伸ばしました`);
 }
 
 // 記録一覧

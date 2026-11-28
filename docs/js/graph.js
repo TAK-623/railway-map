@@ -127,7 +127,132 @@ export class Network {
     return [find(seg[1], seg[2]), find(seg[2], seg[1]), line];
   }
 
+  /**
+   * 複数路線をまたぐ経路検索。groups は [乗車駅, 経由駅..., 降車駅] の駅グループコード。
+   * 返り値は路線ごとの区間 [{line, a, b}] の配列（見つからなければ null）。
+   * opts.shinkansen: 新幹線を使うか / opts.sameOp: 事業者の乗り換えを避けるか
+   */
+  route(groups, opts = {}) {
+    const legs = [];
+    for (let i = 0; i + 1 < groups.length; i++) {
+      const part = this.routeOne(groups[i], groups[i + 1], opts);
+      if (!part) return null;
+      for (const leg of part) {
+        const prev = legs[legs.length - 1];
+        // 経由駅をはさんで同じ路線を同じ向きに乗り続ける場合はひとつにまとめる
+        if (prev && prev.line === leg.line && prev.b === leg.a && prev.a !== leg.b) prev.b = leg.b;
+        else legs.push(leg);
+      }
+    }
+    return legs;
+  }
+
+  routeOne(gFrom, gTo, { shinkansen = false, sameOp = true } = {}) {
+    if (gFrom === gTo) return [];
+    const usable = (l) => shinkansen || l.ok !== "1";
+    const key = (l, n) => `${l.id}|${n}`;
+    const dist = new Map();
+    const prev = new Map(); // key -> 直前のkey
+    const heap = new Heap();
+    const lineOf = (k) => this.lines[+k.slice(0, k.indexOf("|"))];
+    const nodeOf = (k) => k.slice(k.indexOf("|") + 1);
+
+    for (const lid of this.stations[gFrom]?.l || []) {
+      const l = this.lines[lid];
+      if (!usable(l)) continue;
+      for (const st of l.st) {
+        if (st.g !== gFrom) continue;
+        const k = key(l, "s:" + st.c);
+        dist.set(k, 0);
+        heap.push(0, k);
+      }
+    }
+    let goal = null;
+    while (heap.size) {
+      const [d, k] = heap.pop();
+      if (d > dist.get(k)) continue;
+      const l = lineOf(k);
+      const n = nodeOf(k);
+      const relax = (k2, nd) => {
+        if (nd < (dist.get(k2) ?? Infinity)) {
+          dist.set(k2, nd);
+          prev.set(k2, k);
+          heap.push(nd, k2);
+        }
+      };
+      if (n.startsWith("s:")) {
+        const g = this.codeGroup.get(`${l.id}:${n.slice(2)}`);
+        if (g === gTo) { goal = k; break; }
+        // 乗り換え（同じ駅グループの別路線へ）
+        for (const lid of this.stations[g]?.l || []) {
+          if (lid === l.id) continue;
+          const l2 = this.lines[lid];
+          if (!usable(l2)) continue;
+          const penalty = 1 + (sameOp && l2.op !== l.op ? 15 : 0);
+          for (const st of l2.st) if (st.g === g) relax(key(l2, "s:" + st.c), d + penalty);
+        }
+      }
+      for (const [v, , len] of this.graph(l).get(n) || []) relax(key(l, v), d + len);
+    }
+    if (!goal) return null;
+
+    // 経路をたどって路線ごとに区切る
+    const path = [];
+    for (let k = goal; k; k = prev.get(k)) path.push(k);
+    path.reverse();
+    const legs = [];
+    let cur = null;
+    for (const k of path) {
+      const l = lineOf(k);
+      const n = nodeOf(k);
+      if (!cur || cur.line !== l.key) {
+        if (cur) legs.push(cur);
+        cur = { line: l.key, lineObj: l, a: n.slice(2), b: n.slice(2) };
+      } else if (n.startsWith("s:")) {
+        cur.b = n.slice(2);
+      }
+    }
+    if (cur) legs.push(cur);
+    return legs.filter((x) => x.a !== x.b);
+  }
+
   stationName(line, code) {
     return line.st.find((s) => s.c === code)?.n ?? "?";
+  }
+}
+
+class Heap {
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  push(p, v) {
+    const a = this.a;
+    a.push([p, v]);
+    let i = a.length - 1;
+    while (i > 0) {
+      const j = (i - 1) >> 1;
+      if (a[j][0] <= a[i][0]) break;
+      [a[i], a[j]] = [a[j], a[i]];
+      i = j;
+    }
+  }
+  pop() {
+    const a = this.a;
+    const top = a[0];
+    const last = a.pop();
+    if (a.length) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < a.length && a[l][0] < a[m][0]) m = l;
+        if (r < a.length && a[r][0] < a[m][0]) m = r;
+        if (m === i) break;
+        [a[i], a[m]] = [a[m], a[i]];
+        i = m;
+      }
+    }
+    return top;
   }
 }

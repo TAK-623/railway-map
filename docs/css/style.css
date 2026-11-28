@@ -167,3 +167,17 @@ details.op > summary .pct { color: var(--muted); font-size: 12px; white-space: n
 .st-label.end { display: block; font-weight: 600; border-color: #1f6feb; }
 body.labels-all .st-label { display: block; }
 .line-item a.name { color: var(--fg); text-decoration: none; border-bottom: 1px dotted var(--muted); }
+
+/* 乗車登録のモード切替・乗り継ぎ */
+.seg-switch { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+.seg-switch button { flex: 1; border: 0; border-radius: 0; background: var(--soft); color: var(--muted); padding: 7px 4px; }
+.seg-switch button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.picker { position: relative; }
+.picker .pick-results { position: absolute; left: 0; right: 0; top: calc(100% - 8px); z-index: 3; background: var(--bg); box-shadow: 0 6px 12px #0003; border-radius: 0 0 8px 8px; max-height: 40vh; overflow-y: auto; }
+.picker .pick-results:empty { display: none; }
+.picker .pick-results button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 8px 10px; }
+.picker .via-row { display: flex; gap: 6px; align-items: end; }
+.picker .via-row label { flex: 1; }
+.picker .via-row button { margin-bottom: 10px; }
+.picker .picked { font-size: 11px; color: var(--muted); margin: -6px 0 8px; }
+#trip-result ol { margin: 6px 0 10px; padding-left: 20px; color: var(--fg); font-size: 13px; line-height: 1.7; }

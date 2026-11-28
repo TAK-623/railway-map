@@ -332,15 +332,22 @@ function updateLabelVisibility() {
 
 /** 乗車登録の予定区間を点線で表示する */
 function previewRide(line, a, b) {
+  previewIds(line && a && b && a !== b ? net.rideSegments(line, a, b) : []);
+}
+
+function previewIds(ids) {
   if (!map.getLayer("seg-preview")) return;
-  const ids = line && a && b && a !== b ? net.rideSegments(line, a, b) : [];
   map.setFilter("seg-preview", ["in", ["get", "id"], ["literal", ids]]);
 }
 
 function fitLine(line) {
   selectLine(line);
+  fitSegs(line.seg.map((x) => x[0]));
+}
+
+function fitSegs(ids) {
   let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
-  for (const [id] of line.seg) {
+  for (const id of ids) {
     const c = segCoords.get(id) || [];
     for (const [x, y] of typeof c[0]?.[0] === "number" ? c : c.flat()) {
       if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y;
@@ -387,7 +394,9 @@ function initPanel() {
   $("#ride-from").onchange = onStation;
   $("#ride-to").onchange = onStation;
   $("#sel-chip button")?.addEventListener("click", () => selectLine(null));
+  initTrip();
   $("#ride-add").onclick = () => {
+    if (rideMode === "trip") return addTrip();
     const l = net.lines[+$("#ride-line").value];
     const a = $("#ride-from").value;
     const b = $("#ride-to").value;
@@ -473,6 +482,7 @@ function fillStations(l) {
 }
 
 function setRideForm(l, a, b) {
+  if (rideMode !== "single") setRideMode("single");
   $("#ride-op").value = l.op;
   fillLines(l.op, String(l.id));
   if (a) $("#ride-from").value = a;
@@ -681,6 +691,117 @@ function renderStats() {
   $("#tab-stats").innerHTML = out.join("");
 }
 
+// ---------------- 乗り継ぎ登録 ----------------
+
+let rideMode = "single";
+let tripLegs = null;
+
+function setRideMode(mode) {
+  rideMode = mode;
+  document.querySelectorAll(".seg-switch button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  $("#mode-single").classList.toggle("hidden", mode !== "single");
+  $("#mode-trip").classList.toggle("hidden", mode !== "trip");
+  $("#ride-add").textContent = mode === "trip" ? "この経路で乗車済みにする" : "この区間を乗車済みにする";
+  $("#ride-hint").textContent = mode === "trip"
+    ? "最短の経路を自動で探します。思った経路にならないときは経由駅を足してください。"
+    : "地図上の駅や線をタップしても登録できます。";
+  previewIds([]);
+  if (mode === "trip") { selectLine(null); updateTrip(); }
+}
+
+function makePicker(box, onPick) {
+  const input = $("input", box);
+  const list = $(".pick-results", box);
+  input.oninput = () => {
+    delete input.dataset.g;
+    $(".picked", box)?.remove();
+    list.innerHTML = input.value.trim() ? stationHitsHtml(findStations(input.value, 20)) : "";
+    list.querySelectorAll("[data-g]").forEach((b) => {
+      b.onclick = () => {
+        const g = b.dataset.g;
+        const st = net.stations[g];
+        input.value = st.n;
+        input.dataset.g = g;
+        list.innerHTML = "";
+        const hint = document.createElement("div");
+        hint.className = "picked";
+        hint.textContent = stationOps(st);
+        box.appendChild(hint);
+        onPick();
+      };
+    });
+    onPick();
+  };
+  input.onblur = () => setTimeout(() => { list.innerHTML = ""; }, 200);
+}
+
+function initTrip() {
+  document.querySelectorAll(".seg-switch button").forEach((b) => { b.onclick = () => setRideMode(b.dataset.mode); });
+  makePicker($("#trip-from"), updateTrip);
+  makePicker($("#trip-to"), updateTrip);
+  $("#trip-shinkansen").onchange = updateTrip;
+  $("#trip-add-via").onclick = () => {
+    const box = document.createElement("div");
+    box.className = "picker";
+    box.innerHTML = `<div class="via-row"><label>経由駅<input type="search" placeholder="駅名" autocomplete="off"></label><button class="small" title="削除">×</button></div><div class="pick-results"></div>`;
+    $("button", box).onclick = () => { box.remove(); updateTrip(); };
+    $("#trip-vias").appendChild(box);
+    makePicker(box, updateTrip);
+    $("input", box).focus();
+  };
+}
+
+function tripStations() {
+  const boxes = [$("#trip-from"), ...document.querySelectorAll("#trip-vias .picker"), $("#trip-to")];
+  return boxes.map((b) => $("input", b).dataset.g || null);
+}
+
+function updateTrip() {
+  tripLegs = null;
+  const out = $("#trip-result");
+  const gs = tripStations();
+  if (!gs[0] || !gs[gs.length - 1]) { out.innerHTML = ""; previewIds([]); return; }
+  if (gs.includes(null)) { out.textContent = "経由駅を候補から選んでください"; previewIds([]); return; }
+  const legs = net.route(gs, { shinkansen: $("#trip-shinkansen").checked });
+  if (!legs || !legs.length) { out.textContent = "経路が見つかりませんでした（線路がつながっていない可能性があります）"; previewIds([]); return; }
+  tripLegs = legs;
+  const ids = [];
+  let km = 0;
+  const items = legs.map((x) => {
+    const segs = net.rideSegments(x.lineObj, x.a, x.b);
+    ids.push(...segs);
+    km += segs.reduce((a, id) => a + net.segLen.get(id), 0);
+    return `<li>${esc(x.lineObj.name)}　${esc(net.stationName(x.lineObj, x.a))} → ${esc(net.stationName(x.lineObj, x.b))}<span class="hint">（${esc(x.lineObj.op)}）</span></li>`;
+  });
+  out.innerHTML = `経路（約${fmtKm(km)}km）<ol>${items.join("")}</ol>`;
+  previewIds(ids);
+  fitSegs(ids);
+}
+
+function addTrip() {
+  if (!tripLegs) return alert("乗った駅と降りた駅を候補から選んでください");
+  const memo = $("#ride-memo").value.trim();
+  const trip = Date.now().toString(36);
+  const first = tripLegs[0];
+  const last = tripLegs[tripLegs.length - 1];
+  batch(() => {
+    tripLegs.forEach((x, i) => {
+      addRide({
+        line: x.line, a: x.a, b: x.b,
+        an: net.stationName(x.lineObj, x.a), bn: net.stationName(x.lineObj, x.b),
+        memo: i === 0 ? memo : "", trip,
+      });
+    });
+    if ($("#ride-visit").checked) {
+      setVisit(net.codeGroup.get(`${first.lineObj.id}:${first.a}`), net.stationName(first.lineObj, first.a), true);
+      setVisit(net.codeGroup.get(`${last.lineObj.id}:${last.b}`), net.stationName(last.lineObj, last.b), true);
+    }
+  });
+  toast(`${tripLegs.length}区間を登録しました`);
+  $("#ride-memo").value = "";
+  previewIds([]);
+}
+
 // ---------------- 写真 ----------------
 
 function photoStrip(kind, id, rec) {
@@ -725,25 +846,36 @@ function bindPhotos(el, name, after) {
 
 // ---------------- 駅名検索 ----------------
 
+const normName = (t) => t.normalize("NFKC").replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
+
+/** 駅名で駅グループを探す（完全一致→前方一致→部分一致の順） */
+function findStations(text, limit = 30) {
+  const q = normName(text.trim());
+  if (!q) return [];
+  const hits = [];
+  for (const [g, st] of Object.entries(net.stations)) {
+    const n = normName(st.n);
+    if (n.includes(q)) hits.push([n === q ? 0 : n.startsWith(q) ? 1 : 2, g, st]);
+  }
+  hits.sort((a, b) => a[0] - b[0] || a[2].n.length - b[2].n.length);
+  return hits.slice(0, limit).map(([, g, st]) => [g, st]);
+}
+
+function stationOps(st) {
+  return [...new Set(st.l.map((id) => net.lines[id].op))].join("・");
+}
+
+function stationHitsHtml(hits) {
+  return hits.map(([g, st]) => `<button data-g="${g}"><b>${esc(st.n)}</b> <span class="hint">${esc(stationOps(st))}</span>${isVisited(g) ? " ✔" : ""}</button>`).join("")
+    || `<p class="hint">見つかりません</p>`;
+}
+
 function initSearch() {
   const input = $("#search");
   const list = $("#search-results");
-  const groups = Object.entries(net.stations);
-  const norm = (t) => t.normalize("NFKC").replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
   input.oninput = () => {
-    const q = norm(input.value.trim());
-    if (!q) { list.innerHTML = ""; return; }
-    const hits = [];
-    for (const [g, st] of groups) {
-      const n = norm(st.n);
-      if (n.includes(q)) hits.push([n === q ? 0 : n.startsWith(q) ? 1 : 2, g, st]);
-    }
-    hits.sort((a, b) => a[0] - b[0] || a[2].n.length - b[2].n.length);
-    list.innerHTML = hits.slice(0, 30).map(([, g, st]) => {
-      const ls = st.l.map((id) => net.lines[id]);
-      const ops = [...new Set(ls.map((l) => l.op))].join("・");
-      return `<button data-g="${g}"><b>${esc(st.n)}</b> <span class="hint">${esc(ops)}</span>${isVisited(g) ? " ✔" : ""}</button>`;
-    }).join("") || `<p class="hint">見つかりません</p>`;
+    if (!input.value.trim()) { list.innerHTML = ""; return; }
+    list.innerHTML = stationHitsHtml(findStations(input.value));
     list.querySelectorAll("[data-g]").forEach((b) => {
       b.onclick = () => {
         const g = b.dataset.g;

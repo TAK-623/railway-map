@@ -35,14 +35,30 @@
   </nav>
   <div id="tab-body">
     <div class="tab" id="tab-ride">
-      <label>事業者<select id="ride-op"></select></label>
-      <label>路線<select id="ride-line"></select></label>
-      <label>乗った駅<select id="ride-from"></select></label>
-      <label>降りた駅<select id="ride-to"></select></label>
+      <div class="seg-switch">
+        <button data-mode="single" class="on">1つの路線</button>
+        <button data-mode="trip">乗り継ぎ（複数路線）</button>
+      </div>
+      <div id="mode-single">
+        <label>事業者<select id="ride-op"></select></label>
+        <label>路線<select id="ride-line"></select></label>
+        <label>乗った駅<select id="ride-from"></select></label>
+        <label>降りた駅<select id="ride-to"></select></label>
+      </div>
+      <div id="mode-trip" class="hidden">
+        <div class="picker" id="trip-from"><label>乗った駅<input type="search" placeholder="駅名（例：博多）" autocomplete="off"></label><div class="pick-results"></div></div>
+        <div id="trip-vias"></div>
+        <div class="picker" id="trip-to"><label>降りた駅<input type="search" placeholder="駅名（例：ハウステンボス）" autocomplete="off"></label><div class="pick-results"></div></div>
+        <div class="row">
+          <button class="small" id="trip-add-via">＋経由駅を追加</button>
+          <label class="check" style="margin:0"><input type="checkbox" id="trip-shinkansen"> 新幹線を使う</label>
+        </div>
+        <div id="trip-result" class="hint"></div>
+      </div>
       <label class="check"><input type="checkbox" id="ride-visit" checked> 乗った駅・降りた駅を「訪問済み」にする</label>
       <label>メモ<textarea id="ride-memo" rows="2" placeholder="任意"></textarea></label>
       <button id="ride-add" class="primary">この区間を乗車済みにする</button>
-      <p class="hint">地図上の駅や線をタップしても登録できます。</p>
+      <p class="hint" id="ride-hint">地図上の駅や線をタップしても登録できます。</p>
     </div>
 
     <div class="tab hidden" id="tab-bulk">

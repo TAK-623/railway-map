@@ -97,7 +97,14 @@ function initMap(segs) {
     minZoom: 3,
     maxZoom: 17,
     attributionControl: { compact: true },
+    // 北向き固定（回転・傾きを無効化）
+    dragRotate: false,
+    pitchWithRotate: false,
+    maxPitch: 0,
   });
+  map.touchZoomRotate.disableRotation();
+  map.touchPitch.disable();
+  map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "top-right");
 

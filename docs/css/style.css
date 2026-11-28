@@ -182,3 +182,9 @@ body.labels-all .st-label { display: block; }
 .picker .via-row button { margin-bottom: 10px; }
 .picker .picked { font-size: 11px; color: var(--muted); margin: -6px 0 8px; }
 #trip-result ol { margin: 6px 0 10px; padding-left: 20px; color: var(--fg); font-size: 13px; line-height: 1.7; }
+
+/* 都道府県ごと */
+.small-switch { margin: 0; font-weight: normal; }
+.small-switch button { padding: 3px 10px; font-size: 12px; }
+.stat.pref { cursor: pointer; padding: 4px 0; -webkit-tap-highlight-color: transparent; }
+.stat.pref .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }

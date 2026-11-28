@@ -32,7 +32,7 @@ async function main() {
   net = new Network(lines, stations);
   for (const f of segs.features) segCoords.set(f.properties.id, f.geometry.coordinates);
   $("#data-source").innerHTML =
-    `出典：「国土数値情報（鉄道データ）」（国土交通省）${esc(lines.source)} を加工して作成。距離は線形から計算した概算で、営業キロとは一致しません。背景地図：地理院タイル。`;
+    `出典：「国土数値情報（鉄道データ・行政区域データ）」（国土交通省）${esc(lines.source)} を加工して作成。距離は線形から計算した概算で、営業キロとは一致しません。背景地図：地理院タイル。`;
 
   initMap(segs);
   initPanel();
@@ -682,6 +682,10 @@ function renderStats() {
     out.push(bar(OK_NAME[ok], d, t));
   }
 
+  out.push(`<h3 class="row" style="justify-content:space-between">都道府県ごと
+    <span class="seg-switch small-switch"><button data-psort="code" class="${prefSort === "code" ? "on" : ""}">北から</button><button data-psort="pct" class="${prefSort === "pct" ? "on" : ""}">達成率順</button></span></h3>`);
+  out.push(prefStatsHtml());
+
   out.push(`<h3>事業者ごと（乗車したところ）</h3>`);
   const rows = [];
   for (const [op, ls] of operators) {
@@ -692,7 +696,73 @@ function renderStats() {
   rows.sort((a, b) => pct(b[1], b[2]) - pct(a[1], a[2]));
   out.push(rows.length ? rows.map(([op, d, t]) => bar(op, d, t)).join("") : `<p class="hint">まだありません</p>`);
   out.push(`<p class="hint">距離は地図データの線の長さから計算した概算です（営業キロとは一致しません）。</p>`);
-  $("#tab-stats").innerHTML = out.join("");
+  const el = $("#tab-stats");
+  el.innerHTML = out.join("");
+  el.querySelectorAll("[data-psort]").forEach((b) => {
+    b.onclick = () => { prefSort = b.dataset.psort; renderStats(); };
+  });
+  el.querySelectorAll("[data-pref]").forEach((r) => {
+    r.onclick = () => fitPref(+r.dataset.pref);
+  });
+}
+
+// ---------------- 都道府県 ----------------
+
+const PREFS = ["", "北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県", "茨城県", "栃木県", "群馬県",
+  "埼玉県", "千葉県", "東京都", "神奈川県", "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県", "岐阜県",
+  "静岡県", "愛知県", "三重県", "滋賀県", "京都府", "大阪府", "兵庫県", "奈良県", "和歌山県", "鳥取県", "島根県",
+  "岡山県", "広島県", "山口県", "徳島県", "香川県", "愛媛県", "高知県", "福岡県", "佐賀県", "長崎県", "熊本県",
+  "大分県", "宮崎県", "鹿児島県", "沖縄県"];
+let prefSort = "code";
+let prefTotals = null; // [{km, st}]
+
+function prefStats() {
+  if (!prefTotals) {
+    prefTotals = PREFS.map(() => ({ km: 0, st: 0 }));
+    for (const l of net.lines) for (const seg of l.seg) for (const [c, km] of seg[4] || []) prefTotals[c].km += km;
+    for (const st of Object.values(net.stations)) if (st.pf) prefTotals[st.pf].st++;
+  }
+  const done = PREFS.map(() => ({ km: 0, st: 0 }));
+  for (const id of ridden) {
+    const l = net.segLine.get(id);
+    const seg = l.seg.find((x) => x[0] === id);
+    for (const [c, km] of seg[4] || []) done[c].km += km;
+  }
+  for (const [g] of alive(store.data.visits)) {
+    const pf = net.stations[g]?.pf;
+    if (pf) done[pf].st++;
+  }
+  return PREFS.map((name, c) => ({ c, name, km: done[c].km, kmAll: prefTotals[c].km, st: done[c].st, stAll: prefTotals[c].st })).slice(1);
+}
+
+function prefStatsHtml() {
+  const rows = prefStats();
+  if (prefSort === "pct") rows.sort((a, b) => pct(b.km, b.kmAll) - pct(a.km, a.kmAll) || a.c - b.c);
+  return `<div class="pref-list">${rows.map((r) => {
+    const p = pct(r.km, r.kmAll);
+    return `<div class="stat pref" data-pref="${r.c}">
+      <div class="head"><span>${r.name}</span><span>${fmtKm(r.km)} / ${fmtKm(r.kmAll)} km（${p.toFixed(1)}%）</span></div>
+      <div class="bar"><i style="width:${Math.min(100, p)}%"></i></div>
+      <div class="sub">訪問駅 ${r.st} / ${r.stAll}</div>
+    </div>`;
+  }).join("")}</div><p class="hint">県境をまたぐ区間は、線の長さを県ごとに按分しています。タップするとその都道府県へ移動します。</p>`;
+}
+
+function fitPref(c) {
+  let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
+  for (const st of Object.values(net.stations)) {
+    if (st.pf !== c) continue;
+    const [x, y] = st.p;
+    if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y;
+  }
+  if (x0 > x1) return;
+  selectLine(null);
+  const mobile = window.innerWidth <= 760;
+  map.fitBounds([[x0, y0], [x1, y1]], {
+    padding: mobile ? { top: 40, bottom: window.innerHeight * 0.58, left: 30, right: 30 } : { top: 40, bottom: 40, left: 440, right: 60 },
+    maxZoom: 12,
+    duration: 600,
+  });
 }
 
 // ---------------- 乗り継ぎ登録 ----------------

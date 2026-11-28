@@ -166,7 +166,8 @@ details.op > summary .pct { color: var(--muted); font-size: 12px; white-space: n
 }
 .st-label.end { display: block; font-weight: 600; border-color: #1f6feb; }
 body.labels-all .st-label { display: block; }
-.line-item a.name { color: var(--fg); text-decoration: none; border-bottom: 1px dotted var(--muted); }
+.line-item .line-main { flex: 1; min-width: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.line-item .line-main .name { border-bottom: 1px dotted var(--muted); }
 
 /* 乗車登録のモード切替・乗り継ぎ */
 .seg-switch { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }

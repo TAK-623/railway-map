@@ -556,7 +556,7 @@ function renderOpBody(d) {
     const open = openStationLists.has(l.id);
     return `<div class="line-item" data-line="${l.id}">
       <div class="head">
-        <div><a href="#" class="name" data-act="show">${esc(l.name)}</a><div class="meta">${OK_NAME[l.ok] || ""}・${l.st.length}駅・${fmtKm(l.km)}km・${p.toFixed(0)}%</div></div>
+        <div class="line-main" data-act="show"><span class="name">${esc(l.name)}</span><div class="meta">${OK_NAME[l.ok] || ""}・${l.st.length}駅・${fmtKm(l.km)}km・${p.toFixed(0)}%</div></div>
         <div class="row" style="margin:0">
           <button class="small" data-act="full">${full ? "全線を解除" : "全線乗車済み"}</button>
           <button class="small" data-act="st">${open ? "閉じる" : "駅"}</button>
@@ -573,9 +573,13 @@ function renderOpBody(d) {
       if (f) removeRide(f[0]);
       else addRide({ line: l.key, a: "*", b: "*", an: "", bn: "" });
     };
-    $('[data-act="show"]', item).onclick = (ev) => {
-      ev.preventDefault();
+    // 路線名（とその下の行）をタップ：地図をその路線へ移動し、駅の一覧も開く
+    $('[data-act="show"]', item).onclick = () => {
       fitLine(l);
+      if (!openStationLists.has(l.id)) {
+        openStationLists.add(l.id);
+        renderOpBody(d);
+      }
     };
     $('[data-act="st"]', item).onclick = () => {
       if (openStationLists.has(l.id)) openStationLists.delete(l.id);

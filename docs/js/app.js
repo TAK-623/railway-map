@@ -960,6 +960,7 @@ function setRideMode(mode) {
 function makePicker(box, onPick) {
   const input = $("input", box);
   const list = $(".pick-results", box);
+  keyNav(input, list);
   input.oninput = () => {
     delete input.dataset.g;
     $(".picked", box)?.remove();
@@ -1160,13 +1161,38 @@ function stationOps(st) {
 }
 
 function stationHitsHtml(hits) {
-  return hits.map(([g, st]) => `<button data-g="${g}"><b>${esc(st.n)}</b> <span class="hint">${esc(stationOps(st))}</span>${isVisited(g) ? " ✔" : ""}</button>`).join("")
+  return hits.map(([g, st], i) => `<button data-g="${g}" tabindex="-1" class="${i === 0 ? "active" : ""}"><b>${esc(st.n)}</b> <span class="hint">${esc(stationOps(st))}</span>${isVisited(g) ? " ✔" : ""}</button>`).join("")
     || `<p class="hint">見つかりません</p>`;
+}
+
+/**
+ * 駅名の候補リストをキーボードで選べるようにする。
+ * ↑↓：候補を移動 / Enter・Tab：選んでいる候補（最初は一番上）に決定 / Esc：候補を閉じる
+ * Tab は決定したうえで、そのまま次の入力欄へ進む。
+ */
+function keyNav(input, list) {
+  input.addEventListener("keydown", (e) => {
+    const items = [...list.querySelectorAll("[data-g]")];
+    if (!items.length) return;
+    let i = items.findIndex((x) => x.classList.contains("active"));
+    const move = (d) => {
+      e.preventDefault();
+      i = Math.max(0, Math.min(items.length - 1, (i < 0 ? -1 : i) + d));
+      items.forEach((x, k) => x.classList.toggle("active", k === i));
+      items[i].scrollIntoView({ block: "nearest" });
+    };
+    if (e.key === "ArrowDown") move(1);
+    else if (e.key === "ArrowUp") move(-1);
+    else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); items[Math.max(i, 0)].click(); }
+    else if (e.key === "Tab" && !e.shiftKey && !e.isComposing) items[Math.max(i, 0)].click();
+    else if (e.key === "Escape") list.innerHTML = "";
+  });
 }
 
 function initSearch() {
   const input = $("#search");
   const list = $("#search-results");
+  keyNav(input, list);
   input.oninput = () => {
     if (!input.value.trim()) { list.innerHTML = ""; return; }
     list.innerHTML = stationHitsHtml(findStations(input.value));

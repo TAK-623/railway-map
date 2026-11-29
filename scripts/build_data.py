@@ -114,36 +114,46 @@ def main(src: Path, out: Path):
     line_id = 0
     seg_id = 0
 
-    for k in sorted(line_meta, key=lambda x: (x[0], x[1])):
-        operator, lname = k
-        okind, rkind = line_meta[k]
-        polys = sec_by_line.get(k, [])
-        stations = st_by_line[k]
+    order = sorted(line_meta, key=lambda x: (x[0], x[1]))
+    line_ids = {k: i for i, k in enumerate(order)}
 
-        # 頂点グラフ
+    # 1回目：路線ごとの頂点グラフと駅の位置
+    pre = {}
+    for k in order:
         adj = defaultdict(set)
-        for poly in polys:
+        for poly in sec_by_line.get(k, []):
             for a, b in zip(poly, poly[1:]):
                 if a != b:
                     adj[a].add(b)
                     adj[b].add(a)
         verts = list(adj)
-
-        # 頂点 -> 駅コード（駅は複数頂点にまたがる線分）
         v2st = {}
-        for code, d in stations.items():
+        for code, d in st_by_line[k].items():
             hit = [c for c in d["coords"] if c in adj]
             if not hit and verts:  # 一致しなければ最寄り頂点へ
                 c0 = d["coords"][len(d["coords"]) // 2]
                 hit = [min(verts, key=lambda v: dist(v, c0))]
             for c in hit:
                 v2st.setdefault(c, code)
+        pre[k] = (adj, v2st)
 
-        # ノード: 駅（複数頂点をまとめる）・分岐点（次数3以上）・端点（次数1）
+    # 駅でない場所で別の路線につながる線路の端（例：三岐鉄道の近鉄連絡線と三岐線の分岐）を探す
+    forced, keep, links = find_links(order, pre)
+    print(f"links={len(links)}")
+
+    for k in order:
+        operator, lname = k
+        okind, rkind = line_meta[k]
+        stations = st_by_line[k]
+        adj, v2st = pre[k]
+        verts = list(adj)
+        force = forced.get(k, set())
+
+        # ノード: 駅（複数頂点をまとめる）・分岐点（次数3以上）・端点（次数1）・他路線との接続点
         def node_of(v):
             if v in v2st:
                 return "s:" + v2st[v]
-            if len(adj[v]) != 2:
+            if len(adj[v]) != 2 or v in force:
                 return "j:%s,%s" % v
             return None
 
@@ -174,7 +184,7 @@ def main(src: Path, out: Path):
                 line_segs.append((na, nb, path, length))
 
         # 駅につながらない行き止まり（車庫線・引込線など）を刈り取る
-        line_segs = prune_stubs(line_segs)
+        line_segs = prune_stubs(line_segs, {"j:%s,%s" % v for v in keep.get(k, ())})
         # 駅構内の線は「その駅だけの区間」としてまとめる（色塗りで駅の所が途切れないように）
         for n, parts in platform.items():
             length = sum(dist(a, b) for p in parts for a, b in zip(p, p[1:]))
@@ -232,7 +242,12 @@ def main(src: Path, out: Path):
         stations_out[gid] = {"n": g["n"], "p": [round(x, ROUND), round(y, ROUND)], "l": sorted(set(g["l"]))}
 
     out.mkdir(parents=True, exist_ok=True)
-    dump(out / "lines.json", {"source": src.parent.name, "lines": lines_out})
+    link_json = []
+    for ka, va, kb, vb in links:
+        na = "j:%s,%s" % va
+        vb_node = ("s:" + pre[kb][1][vb]) if vb in pre[kb][1] else "j:%s,%s" % vb
+        link_json.append([line_ids[ka], na, line_ids[kb], vb_node])
+    dump(out / "lines.json", {"source": src.parent.name, "lines": lines_out, "links": link_json})
     dump(out / "stations.json", stations_out)
     dump(out / "segments.geojson", {"type": "FeatureCollection", "features": seg_features})
     print(f"lines={len(lines_out)} stations(groups)={len(stations_out)} segments={seg_id}")
@@ -265,16 +280,49 @@ def chain(parts):
     return out
 
 
-def prune_stubs(segs):
-    """分岐点・端点で行き止まりになる区間を、駅に当たるまで繰り返し取り除く。"""
+def find_links(order, pre, tol_km=0.05):
+    """線路の行き止まり（駅でない端）が、別の路線の線路の上（tol_km 以内の頂点）にあるものを探す。
+    返り値: forced[路線]=ノードにする頂点, keep[路線]=刈り取らない端, links=[(路線A, 頂点A, 路線B, 頂点B)]"""
+    cell = lambda v: (int(v[0] / 0.002), int(v[1] / 0.002))
+    grid = defaultdict(list)
+    for k in order:
+        for v in pre[k][0]:
+            grid[cell(v)].append((k, v))
+    forced, keep, links = defaultdict(set), defaultdict(set), []
+    for k in order:
+        adj, v2st = pre[k]
+        for v in adj:
+            if len(adj[v]) != 1 or v in v2st:
+                continue
+            cx, cy = cell(v)
+            best = None
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for k2, w in grid.get((cx + dx, cy + dy), ()):
+                        if k2 == k:
+                            continue
+                        d = dist(v, w)
+                        if d <= tol_km and (best is None or d < best[0]):
+                            best = (d, k2, w)
+            if best:
+                _, k2, w = best
+                if w not in pre[k2][1]:
+                    forced[k2].add(w)
+                keep[k].add(v)
+                links.append((k, v, k2, w))
+    return forced, keep, links
+
+
+def prune_stubs(segs, keep_nodes=frozenset()):
+    """分岐点・端点で行き止まりになる区間を、駅に当たるまで繰り返し取り除く（keep_nodes の端は残す）。"""
     segs = list(segs)
     while True:
         deg = defaultdict(int)
         for a, b, _, _ in segs:
             deg[a] += 1
             deg[b] += 1
-        keep = [s for s in segs
-                if not ((s[0].startswith("j:") and deg[s[0]] == 1) or (s[1].startswith("j:") and deg[s[1]] == 1))]
+        dead = lambda n: n.startswith("j:") and deg[n] == 1 and n not in keep_nodes
+        keep = [s for s in segs if not (dead(s[0]) or dead(s[1]))]
         if len(keep) == len(segs):
             return keep
         segs = keep

@@ -1,5 +1,9 @@
 // 路線グラフ（駅・分岐点をノード、駅間を辺とする）と乗車区間の計算
 
+// 区間の端は駅コード（"009331"）か分岐点（"j:経度,緯度"）
+const nodeKey = (c) => (c.startsWith("j:") ? c : "s:" + c);
+const codeOf = (n) => (n.startsWith("s:") ? n.slice(2) : n);
+
 export class Network {
   constructor(linesJson, stationsJson) {
     this.lines = linesJson.lines;
@@ -17,6 +21,14 @@ export class Network {
       }
       for (const s of l.st) this.codeGroup.set(`${l.id}:${s.c}`, s.g);
     }
+    // 駅でない分岐点で別の路線につながる箇所（例：三岐線と近鉄連絡線）
+    this.links = new Map(); // `${lineId}|${node}` -> [[lineId, node]]
+    const addLink = (a, na, b, nb) => {
+      const k = `${a}|${na}`;
+      if (!this.links.has(k)) this.links.set(k, []);
+      this.links.get(k).push([b, nb]);
+    };
+    for (const [a, na, b, nb] of linesJson.links || []) { addLink(a, na, b, nb); addLink(b, nb, a, na); }
     this.graphs = new Map();
     this.cache = new Map();
     this.totalKm = this.lines.reduce((a, l) => a + l.km, 0);
@@ -75,8 +87,8 @@ export class Network {
       res = line.seg.map((s) => s[0]);
     } else {
       const g = this.graph(line);
-      const A = "s:" + a;
-      const B = "s:" + b;
+      const A = nodeKey(a);
+      const B = nodeKey(b);
       const da = Network.dijkstra(g, A);
       const D = da.dist.get(B);
       if (D !== undefined) {
@@ -146,8 +158,8 @@ export class Network {
     if (r.a === "*" || r.a === r.b) return null;
     const cur = new Set(this.segsOfRide(line, r));
     const g = this.graph(line);
-    const A = "s:" + r.a;
-    const B = "s:" + r.b;
+    const A = nodeKey(r.a);
+    const B = nodeKey(r.b);
     // 今の区間を通りにくくして探し直す
     const dist = new Map([[A, 0]]);
     const prev = new Map();
@@ -262,6 +274,11 @@ export class Network {
           for (const st of l2.st) if (st.g === g) relax(key(l2, "s:" + st.c), d + penalty);
         }
       }
+      // 分岐点で別の路線へ（直通）
+      for (const [lid, n2] of this.links.get(`${l.id}|${n}`) || []) {
+        const l2 = this.lines[lid];
+        if (usable(l2)) relax(key(l2, n2), d + 0.05 + (sameOp && l2.op !== l.op ? 15 : 0));
+      }
       for (const [v, id, len] of this.graph(l).get(n) || []) relax(key(l, v), d + len * (pen?.get(id) || 1));
     }
     if (!goal) return null;
@@ -279,22 +296,27 @@ export class Network {
       delete cur.sts;
       if (cur.a !== cur.b) legs.push(cur);
     };
+    let last = null;
     for (const k of path) {
       const l = lineOf(k);
       const n = nodeOf(k);
       if (!cur || cur.line !== l.key) {
+        // 分岐点で直通したときは、その分岐点を区間の端にする
+        if (cur && last && last.startsWith("j:")) cur.b = last;
         close();
-        cur = { line: l.key, lineObj: l, a: n.slice(2), b: n.slice(2), sts: [n.slice(2)] };
+        cur = { line: l.key, lineObj: l, a: codeOf(n), b: codeOf(n), sts: [codeOf(n)] };
       } else if (n.startsWith("s:")) {
         cur.b = n.slice(2);
         cur.sts.push(n.slice(2));
       }
+      last = n;
     }
     close();
     return legs;
   }
 
   stationName(line, code) {
+    if (code?.startsWith("j:")) return "分岐点";
     return line.st.find((s) => s.c === code)?.n ?? "?";
   }
 }

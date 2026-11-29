@@ -974,7 +974,7 @@ function makePicker(box, onPick) {
         list.innerHTML = "";
         const hint = document.createElement("div");
         hint.className = "picked";
-        hint.textContent = stationOps(st);
+        hint.textContent = stationOps(st, g);
         box.appendChild(hint);
         onPick();
       };
@@ -1152,16 +1152,27 @@ function findStations(text, limit = 30) {
     const n = normName(st.n);
     if (n.includes(q)) hits.push([n === q ? 0 : n.startsWith(q) ? 1 : 2, g, st]);
   }
-  hits.sort((a, b) => a[0] - b[0] || a[2].n.length - b[2].n.length);
-  return hits.slice(0, limit).map(([, g, st]) => [g, st]);
+  hits.sort((a, b) => a[0] - b[0] || a[2].n.length - b[2].n.length || b[2].l.length - a[2].l.length);
+  // 同じ名前で近くにある駅（東京駅と京葉線の東京駅など）は1つにまとめる
+  const out = [];
+  const used = new Set();
+  for (const [, g, st] of hits) {
+    if (used.has(g)) continue;
+    used.add(g);
+    (net.near.get(g) || []).forEach((x) => used.add(x));
+    out.push([g, st]);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
-function stationOps(st) {
-  return [...new Set(st.l.map((id) => net.lines[id].op))].join("・");
+function stationOps(st, g) {
+  const ls = [...st.l, ...(net.near.get(g) || []).flatMap((x) => net.stations[x].l)];
+  return [...new Set(ls.map((id) => net.lines[id].op))].join("・");
 }
 
 function stationHitsHtml(hits) {
-  return hits.map(([g, st], i) => `<button data-g="${g}" tabindex="-1" class="${i === 0 ? "active" : ""}"><b>${esc(st.n)}</b> <span class="hint">${esc(stationOps(st))}</span>${isVisited(g) ? " ✔" : ""}</button>`).join("")
+  return hits.map(([g, st], i) => `<button data-g="${g}" tabindex="-1" class="${i === 0 ? "active" : ""}"><b>${esc(st.n)}</b> <span class="hint">${esc(stationOps(st, g))}</span>${isVisited(g) ? " ✔" : ""}</button>`).join("")
     || `<p class="hint">見つかりません</p>`;
 }
 

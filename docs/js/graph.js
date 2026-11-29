@@ -29,6 +29,25 @@ export class Network {
       this.links.get(k).push([b, nb]);
     };
     for (const [a, na, b, nb] of linesJson.links || []) { addLink(a, na, b, nb); addLink(b, nb, a, na); }
+    // 同じ名前で近く（800m以内）にある別の駅（例：東京駅と京葉線の東京駅）。経路検索では乗り換えできるものとして扱う
+    this.near = new Map(); // group -> [group]
+    const byName = new Map();
+    for (const [g, st] of Object.entries(this.stations)) {
+      if (!byName.has(st.n)) byName.set(st.n, []);
+      byName.get(st.n).push(g);
+    }
+    for (const gs of byName.values()) {
+      for (const a of gs) for (const b of gs) {
+        if (a === b) continue;
+        const [x1, y1] = this.stations[a].p;
+        const [x2, y2] = this.stations[b].p;
+        const km = Math.hypot((x1 - x2) * 111.32 * Math.cos((y1 * Math.PI) / 180), (y1 - y2) * 110.57);
+        if (km <= 0.8) {
+          if (!this.near.has(a)) this.near.set(a, []);
+          this.near.get(a).push(b);
+        }
+      }
+    }
     this.graphs = new Map();
     this.cache = new Map();
     this.totalKm = this.lines.reduce((a, l) => a + l.km, 0);
@@ -239,14 +258,18 @@ export class Network {
     const lineOf = (k) => this.lines[+k.slice(0, k.indexOf("|"))];
     const nodeOf = (k) => k.slice(k.indexOf("|") + 1);
 
-    for (const lid of this.stations[gFrom]?.l || []) {
-      const l = this.lines[lid];
-      if (!usable(l)) continue;
-      for (const st of l.st) {
-        if (st.g !== gFrom) continue;
-        const k = key(l, "s:" + st.c);
-        dist.set(k, 0);
-        heap.push(0, k);
+    const fromSet = new Set([gFrom, ...(this.near.get(gFrom) || [])]);
+    const toSet = new Set([gTo, ...(this.near.get(gTo) || [])]);
+    for (const gf of fromSet) {
+      for (const lid of this.stations[gf]?.l || []) {
+        const l = this.lines[lid];
+        if (!usable(l)) continue;
+        for (const st of l.st) {
+          if (st.g !== gf) continue;
+          const k = key(l, "s:" + st.c);
+          dist.set(k, 0);
+          heap.push(0, k);
+        }
       }
     }
     let goal = null;
@@ -264,14 +287,16 @@ export class Network {
       };
       if (n.startsWith("s:")) {
         const g = this.codeGroup.get(`${l.id}:${n.slice(2)}`);
-        if (g === gTo) { goal = k; break; }
-        // 乗り換え（同じ駅グループの別路線へ）
-        for (const lid of this.stations[g]?.l || []) {
-          if (lid === l.id) continue;
-          const l2 = this.lines[lid];
-          if (!usable(l2)) continue;
-          const penalty = 1 + (sameOp && l2.op !== l.op ? 15 : 0);
-          for (const st of l2.st) if (st.g === g) relax(key(l2, "s:" + st.c), d + penalty);
+        if (toSet.has(g)) { goal = k; break; }
+        // 乗り換え（同じ駅グループの別路線へ。同じ名前の近くの駅へは少し重めに）
+        for (const [g2, walk] of [[g, 0], ...(this.near.get(g) || []).map((x) => [x, 2])]) {
+          for (const lid of this.stations[g2]?.l || []) {
+            if (lid === l.id && g2 === g) continue;
+            const l2 = this.lines[lid];
+            if (!usable(l2)) continue;
+            const penalty = 1 + walk + (sameOp && l2.op !== l.op ? 15 : 0);
+            for (const st of l2.st) if (st.g === g2) relax(key(l2, "s:" + st.c), d + penalty);
+          }
         }
       }
       // 分岐点で別の路線へ（直通）

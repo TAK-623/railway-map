@@ -1,5 +1,6 @@
-// 写真：ブラウザで縮小してから、同期用のプライベートリポジトリ photos/ に保存する
-import { getSyncConfig } from "./store.js?v=__V__";
+// 写真：ブラウザで縮小してから、同期用のプライベートリポジトリ photos/ に保存する（全マップ共通）
+import { getSyncConfig, contentsApi } from "./sync.js?v=__V__";
+import { esc } from "./ui.js?v=__V__";
 
 const MAX_SIDE = 1600;
 const QUALITY = 0.82;
@@ -10,19 +11,7 @@ export function photosEnabled() {
   return !!(c.repo && c.token);
 }
 
-function api(path, init = {}) {
-  const c = getSyncConfig();
-  const p = path.split("/").map(encodeURIComponent).join("/");
-  return fetch(`https://api.github.com/repos/${c.repo}/contents/${p}`, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${c.token}`,
-      "X-GitHub-Api-Version": "2022-11-28",
-      ...(init.headers || {}),
-    },
-    cache: "no-store",
-  });
-}
+const api = (path, init = {}) => contentsApi(getSyncConfig(), path, init);
 
 async function resize(file) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
@@ -125,4 +114,55 @@ export function viewer(paths, index, onDelete) {
   };
   draw();
   document.body.appendChild(el);
+}
+
+// ---------------- 写真欄（記録の一覧やポップアップに置く） ----------------
+
+/** 写真欄の HTML（kind は記録のコレクション名、rec は記録） */
+export function photoStrip(kind, id, rec) {
+  const ps = rec?.photos || [];
+  return `<div class="photos" data-kind="${kind}" data-id="${esc(id)}">
+    ${ps.map((p, i) => `<img data-photo="${esc(p)}" data-i="${i}" alt="">`).join("")}
+    <label class="addphoto" title="写真を追加">＋写真<input type="file" accept="image/*" multiple hidden></label>
+  </div>`;
+}
+
+/**
+ * el の中の写真欄にイベントを付ける。
+ * @param {Element} el
+ * @param {object} o
+ * @param {(kind: string, id: string) => string[]} o.photosOf  記録の写真のパス一覧
+ * @param {(kind: string, id: string, path: string) => void} o.add     記録に写真を足す
+ * @param {(kind: string, id: string, path: string) => void} o.remove  記録から写真を外す
+ * @param {(msg: string) => void} o.toast
+ * @param {() => void} [o.after]  追加・削除のあとに呼ぶ（ポップアップを開き直すなど）
+ */
+export function bindPhotoBoxes(el, { photosOf, add, remove, toast, after }) {
+  el.querySelectorAll(".photos").forEach((box) => {
+    const { kind, id } = box.dataset;
+    hydrate(box);
+    box.querySelectorAll("img[data-photo]").forEach((img) => {
+      img.onclick = () => {
+        viewer(photosOf(kind, id), +img.dataset.i, async (path) => {
+          try {
+            await deletePhoto(path);
+            remove(kind, id, path);
+            after?.();
+          } catch (e) { alert(e.message); }
+        });
+      };
+    });
+    box.querySelector("input[type=file]").onchange = async (ev) => {
+      const files = [...ev.target.files];
+      ev.target.value = "";
+      if (!files.length) return;
+      if (!photosEnabled()) return alert("写真を保存するには、先に「設定」タブで同期を設定してください");
+      toast(`写真をアップロード中…（${files.length}枚）`);
+      try {
+        for (const f of files) add(kind, id, await uploadPhoto(f));
+        toast("写真を追加しました");
+        after?.();
+      } catch (e) { alert(e.message); }
+    };
+  });
 }

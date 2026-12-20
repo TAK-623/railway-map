@@ -25,8 +25,10 @@ jobs:
       - name: Stamp asset version
         run: |
           V="${GITHUB_SHA::8}"
-          sed -i "s/__V__/$V/g" docs/index.html docs/js/*.js
-          grep -c "$V" docs/index.html docs/js/*.js
+          FILES=$(find docs -name '*.html' -o -name '*.js')
+          sed -i "s/__V__/$V/g" $FILES
+          grep -c "$V" $FILES
+          ! grep -rl "__V__" docs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs

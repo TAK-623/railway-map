@@ -67,7 +67,8 @@ body {
 }
 #tabs button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 #tab-body { flex: 1; overflow-y: auto; padding: 12px 14px 20px; -webkit-overflow-scrolling: touch; }
-.hidden { display: none !important; }
+.hidden, [hidden] { display: none !important; }
+a { color: var(--accent); }
 
 h3 { font-size: 14px; margin: 16px 0 8px; }
 h3:first-child { margin-top: 0; }

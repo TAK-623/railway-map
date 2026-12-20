@@ -3,12 +3,11 @@ import {
   store, onChange, alive, addRide, updateRide, removeRide, isVisited, setVisit, batch,
   replaceAll, getSyncConfig, setSyncConfig, sync, syncState, addPhoto, removePhoto,
 } from "./store.js?v=__V__";
-import { uploadPhoto, deletePhoto, hydrate, viewer, photosEnabled } from "./photos.js?v=__V__";
+import { photoStrip, bindPhotoBoxes } from "../common/photos.js?v=__V__";
+import { $, esc, pct, PREFS, normName, keyNav, toast } from "../common/ui.js?v=__V__";
+import { createBaseMap } from "../common/basemap.js?v=__V__";
 
-const $ = (s, el = document) => el.querySelector(s);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtKm = (k) => k.toLocaleString("ja-JP", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-const pct = (a, b) => (b ? (a / b) * 100 : 0);
 const OK_ORDER = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4 };
 const OK_NAME = { 1: "新幹線", 2: "JR在来線", 3: "公営", 4: "民営", 5: "第三セクター" };
 const COLOR_RIDDEN = "#e4572e";
@@ -79,36 +78,7 @@ function renderAll() {
 // ---------------- 地図 ----------------
 
 function initMap(segs) {
-  map = new maplibregl.Map({
-    container: "map",
-    style: {
-      version: 8,
-      sources: {
-        gsi: {
-          type: "raster",
-          tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],
-          tileSize: 256,
-          maxzoom: 18,
-          attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a> | 国土数値情報（鉄道）',
-        },
-      },
-      layers: [{ id: "gsi", type: "raster", source: "gsi", paint: { "raster-saturation": -0.6, "raster-opacity": 0.85 } }],
-    },
-    center: [137.5, 37.2],
-    zoom: window.innerWidth < 760 ? 3.8 : 4.6,
-    minZoom: 3,
-    maxZoom: 17,
-    attributionControl: { compact: true },
-    // 北向き固定（回転・傾きを無効化）
-    dragRotate: false,
-    pitchWithRotate: false,
-    maxPitch: 0,
-  });
-  map.touchZoomRotate.disableRotation();
-  map.touchPitch.disable();
-  map.keyboard.disableRotation();
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-  map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "top-right");
+  map = createBaseMap({ attribution: "国土数値情報（鉄道）" });
   map.addControl({
     onAdd() {
       const el = document.createElement("div");
@@ -828,11 +798,6 @@ function renderStats() {
 
 // ---------------- 都道府県 ----------------
 
-const PREFS = ["", "北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県", "茨城県", "栃木県", "群馬県",
-  "埼玉県", "千葉県", "東京都", "神奈川県", "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県", "岐阜県",
-  "静岡県", "愛知県", "三重県", "滋賀県", "京都府", "大阪府", "兵庫県", "奈良県", "和歌山県", "鳥取県", "島根県",
-  "岡山県", "広島県", "山口県", "徳島県", "香川県", "愛媛県", "高知県", "福岡県", "佐賀県", "長崎県", "熊本県",
-  "大分県", "宮崎県", "鹿児島県", "沖縄県"];
 let prefSort = "code";
 let prefTotals = null; // [{km, st}]
 
@@ -1099,49 +1064,18 @@ function withUndo(fn, msg) {
 
 // ---------------- 写真 ----------------
 
-function photoStrip(kind, id, rec) {
-  const ps = rec?.photos || [];
-  return `<div class="photos" data-kind="${kind}" data-id="${esc(id)}">
-    ${ps.map((p, i) => `<img data-photo="${esc(p)}" data-i="${i}" alt="">`).join("")}
-    <label class="addphoto" title="写真を追加">＋写真<input type="file" accept="image/*" multiple hidden></label>
-  </div>`;
-}
-
 /** el の中の写真欄にイベントを付ける。name は訪問駅の駅名（未訪問なら写真追加で訪問済みにする） */
 function bindPhotos(el, name, after) {
-  el.querySelectorAll(".photos").forEach((box) => {
-    const { kind, id } = box.dataset;
-    hydrate(box);
-    box.querySelectorAll("img[data-photo]").forEach((img) => {
-      img.onclick = () => {
-        const ps = store.data[kind][id]?.photos || [];
-        viewer(ps, +img.dataset.i, async (path) => {
-          try {
-            await deletePhoto(path);
-            removePhoto(kind, id, path);
-            after?.();
-          } catch (e) { alert(e.message); }
-        });
-      };
-    });
-    box.querySelector("input[type=file]").onchange = async (ev) => {
-      const files = [...ev.target.files];
-      ev.target.value = "";
-      if (!files.length) return;
-      if (!photosEnabled()) return alert("写真を保存するには、先に「設定」タブで同期を設定してください");
-      toast(`写真をアップロード中…（${files.length}枚）`);
-      try {
-        for (const f of files) addPhoto(kind, id, await uploadPhoto(f), name);
-        toast("写真を追加しました");
-        after?.();
-      } catch (e) { alert(e.message); }
-    };
+  bindPhotoBoxes(el, {
+    photosOf: (kind, id) => store.data[kind][id]?.photos || [],
+    add: (kind, id, path) => addPhoto(kind, id, path, name),
+    remove: (kind, id, path) => removePhoto(kind, id, path),
+    toast,
+    after,
   });
 }
 
 // ---------------- 駅名検索 ----------------
-
-const normName = (t) => t.normalize("NFKC").replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
 
 /** 駅名で駅グループを探す（完全一致→前方一致→部分一致の順） */
 function findStations(text, limit = 30) {
@@ -1176,30 +1110,6 @@ function stationHitsHtml(hits) {
     || `<p class="hint">見つかりません</p>`;
 }
 
-/**
- * 駅名の候補リストをキーボードで選べるようにする。
- * ↑↓：候補を移動 / Enter・Tab：選んでいる候補（最初は一番上）に決定 / Esc：候補を閉じる
- * Tab は決定したうえで、そのまま次の入力欄へ進む。
- */
-function keyNav(input, list) {
-  input.addEventListener("keydown", (e) => {
-    const items = [...list.querySelectorAll("[data-g]")];
-    if (!items.length) return;
-    let i = items.findIndex((x) => x.classList.contains("active"));
-    const move = (d) => {
-      e.preventDefault();
-      i = Math.max(0, Math.min(items.length - 1, (i < 0 ? -1 : i) + d));
-      items.forEach((x, k) => x.classList.toggle("active", k === i));
-      items[i].scrollIntoView({ block: "nearest" });
-    };
-    if (e.key === "ArrowDown") move(1);
-    else if (e.key === "ArrowUp") move(-1);
-    else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); items[Math.max(i, 0)].click(); }
-    else if (e.key === "Tab" && !e.shiftKey && !e.isComposing) items[Math.max(i, 0)].click();
-    else if (e.key === "Escape") list.innerHTML = "";
-  });
-}
-
 function initSearch() {
   const input = $("#search");
   const list = $("#search-results");
@@ -1225,21 +1135,6 @@ function goStation(g) {
   if (window.innerWidth <= 760) $("#panel").classList.add("collapsed");
   map.flyTo({ center: s.p, zoom: Math.max(map.getZoom(), 13) });
   map.once("moveend", () => showStationPopup(g, s.p));
-}
-
-let toastTimer;
-function toast(msg, action) {
-  let el = $("#toast");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "toast";
-    document.body.appendChild(el);
-  }
-  el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ""}`;
-  if (action) $("button", el).onclick = () => { el.style.display = "none"; action.run(); };
-  el.style.display = "flex";
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.style.display = "none"; }, action ? 8000 : 2500);
 }
 
 main().catch((e) => {

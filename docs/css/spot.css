@@ -1,0 +1,44 @@
+/* 地点のマップ（百名城・道の駅など）で共通に使うスタイル（全マップ共通の部分は style.css） */
+
+/* 一覧 */
+.region .spot-rows { padding: 0 0 8px; }
+details.op.lv2 { margin-left: 10px; }
+details.op.lv2:last-child { border-bottom: 0; }
+details.op.lv2 > summary { padding: 7px 2px; font-size: 14px; }
+.spot-row {
+  display: grid; grid-template-columns: auto 2.4em 1fr auto; gap: 8px; align-items: center;
+  padding: 6px 2px; border-top: 1px dashed var(--line); font-size: 14px;
+}
+.spot-row.notag { grid-template-columns: auto 1fr auto; }
+.spot-row input { margin: 0; width: 18px; height: 18px; }
+.spot-row .no { font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.spot-row .cname { min-width: 0; }
+.spot-row .cname a { color: var(--fg); text-decoration: none; border-bottom: 1px dotted var(--muted); }
+.spot-row .cname .hint { margin-left: 6px; }
+.spot-row .date { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.spot-row.done .cname a { color: var(--ridden); font-weight: 600; }
+.log-item .head a { color: var(--fg); }
+
+/* 名前の前の札 */
+.badge {
+  display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 6px; margin-right: 6px;
+  border-radius: 9px; vertical-align: 2px; color: #fff; background: #24292f; white-space: nowrap;
+}
+
+/* ふきだし */
+.date-row { display: flex; gap: 6px; align-items: center; }
+.date-row input { flex: 1; margin-top: 4px; }
+.date-row button { margin-top: 4px; }
+.pop .links { gap: 12px; flex-wrap: wrap; }
+.pop .approx { color: #b8401c; }
+
+/* 達成率 */
+.pref { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.stat .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+/* 地図の名前 */
+.spot-label {
+  font-size: 11px; line-height: 1; padding: 2px 4px; border-radius: 3px; white-space: nowrap; pointer-events: none;
+  background: #ffffffd9; color: #1f2328; border: 1px solid #8792a266;
+}
+.spot-label.visited { color: #b8401c; border-color: #e4572e88; font-weight: 600; }

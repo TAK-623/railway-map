@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="../css/style.css?v=__V__">
+<link rel="stylesheet" href="../css/spot.css?v=__V__">
 <link rel="stylesheet" href="css/castles.css?v=__V__">
 </head>
 <body>
@@ -33,13 +34,9 @@
   </nav>
   <div id="tab-body">
     <div class="tab" id="tab-list">
-      <div class="seg-switch" id="series-switch">
-        <button data-series="0" class="on">すべて</button>
-        <button data-series="1">100名城</button>
-        <button data-series="2">続100名城</button>
-      </div>
+      <div class="seg-switch" id="filter-switch"></div>
       <label class="check"><input type="checkbox" id="only-todo"> まだ行っていない城だけ表示</label>
-      <div id="castle-list"></div>
+      <div id="spot-list"></div>
       <p class="hint">チェックを入れると「行った」になります。行った日・メモ・写真は、城名をタップして地図のふきだしから入れられます。</p>
     </div>
 
@@ -66,7 +63,7 @@
       </div>
 
       <h3>ほかのマップ</h3>
-      <p><a href="../">鉄道の乗りつぶしマップ</a></p>
+      <p><a href="../">鉄道の乗りつぶしマップ</a><br><a href="../michinoeki/">道の駅マップ</a></p>
 
       <h3>データについて</h3>
       <p class="hint" id="data-source"></p>

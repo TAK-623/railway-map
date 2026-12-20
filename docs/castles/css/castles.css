@@ -1,41 +1,4 @@
-/* 百名城マップだけで使うスタイル（共通部分は ../css/style.css） */
-
-/* 一覧 */
-.region .castle-rows { padding: 0 0 8px; }
-.castle-row {
-  display: grid; grid-template-columns: auto 2.4em 1fr auto; gap: 8px; align-items: center;
-  padding: 6px 2px; border-top: 1px dashed var(--line); font-size: 14px;
-}
-.castle-row input { margin: 0; width: 18px; height: 18px; }
-.castle-row .no { font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-.castle-row .cname { min-width: 0; }
-.castle-row .cname a { color: var(--fg); text-decoration: none; border-bottom: 1px dotted var(--muted); }
-.castle-row .cname .hint { margin-left: 6px; }
-.castle-row .date { font-size: 11px; color: var(--muted); white-space: nowrap; }
-.castle-row.done .cname a { color: var(--ridden); font-weight: 600; }
+/* 百名城マップだけで使うスタイル（共通部分は ../css/style.css と ../css/spot.css） */
 
 /* 100名城・続100名城の札 */
-.badge {
-  display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 6px; margin-right: 6px;
-  border-radius: 9px; vertical-align: 2px; color: #fff; background: #24292f; white-space: nowrap;
-}
 .badge.s2 { background: #8792a2; }
-.log-item .head a { color: var(--fg); }
-
-/* ふきだし */
-.date-row { display: flex; gap: 6px; align-items: center; }
-.date-row input { flex: 1; margin-top: 4px; }
-.date-row button { margin-top: 4px; }
-
-/* 達成率 */
-.pref { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.stat .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
-
-/* 地図の城名 */
-.c-label {
-  display: none; font-size: 11px; line-height: 1; padding: 2px 4px; border-radius: 3px; white-space: nowrap; pointer-events: none;
-  background: #ffffffd9; color: #1f2328; border: 1px solid #8792a266;
-}
-body.labels-on .c-label { display: block; }
-.c-label.visited { color: #b8401c; border-color: #e4572e88; font-weight: 600; }
-.c-label.off { display: none !important; }

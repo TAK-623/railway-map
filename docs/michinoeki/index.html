@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>道の駅マップ</title>
+<meta name="theme-color" content="#1f6feb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="道の駅">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="../css/style.css?v=__V__">
+<link rel="stylesheet" href="../css/spot.css?v=__V__">
+<link rel="stylesheet" href="css/michinoeki.css?v=__V__">
+</head>
+<body>
+<div id="map"></div>
+
+<div id="loading">データを読み込み中…</div>
+
+<section id="panel" class="collapsed">
+  <div id="panel-handle" aria-label="パネルを開閉"><span></span></div>
+  <div id="summary"></div>
+  <div id="searchbox">
+    <input type="search" id="search" placeholder="駅名・読み・市町村で探す（例：みかさ）" enterkeyhint="search">
+    <div id="search-results"></div>
+  </div>
+  <nav id="tabs">
+    <button data-tab="list" class="active">一覧</button>
+    <button data-tab="log">記録</button>
+    <button data-tab="stats">達成率</button>
+    <button data-tab="settings">設定</button>
+  </nav>
+  <div id="tab-body">
+    <div class="tab" id="tab-list">
+      <label class="check"><input type="checkbox" id="only-todo"> まだ行っていない駅だけ表示</label>
+      <div id="spot-list"></div>
+      <p class="hint">地方・都道府県を開いて、チェックを入れると「行った」になります。行った日・メモ・写真は、駅名をタップして地図のふきだしから入れられます。</p>
+    </div>
+
+    <div class="tab hidden" id="tab-log"></div>
+
+    <div class="tab hidden" id="tab-stats"></div>
+
+    <div class="tab hidden" id="tab-settings">
+      <h3>端末間の同期（GitHub）</h3>
+      <p class="hint">記録を自分のプライベートリポジトリの JSON ファイルに保存して、iPhone と PC で共有します。リポジトリとトークンは鉄道の乗りつぶしマップと共通です（同じブラウザなら、どちらかで設定すれば両方で使えます）。</p>
+      <label>リポジトリ（owner/name）<input id="sync-repo" placeholder="例：tak-623/railway-map-data" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <label>ファイルパス（道の駅の記録）<input id="sync-path" placeholder="例：michinoeki.json" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <label>アクセストークン（fine-grained）<input id="sync-token" type="password" autocomplete="off"></label>
+      <div class="row">
+        <button id="sync-save" class="primary">保存して同期</button>
+        <button id="sync-now">今すぐ同期</button>
+      </div>
+      <p id="sync-status" class="hint"></p>
+
+      <h3>バックアップ</h3>
+      <div class="row">
+        <button id="export">JSON を書き出す</button>
+        <label class="button">JSON を読み込む<input type="file" id="import" accept="application/json" hidden></label>
+      </div>
+
+      <h3>ほかのマップ</h3>
+      <p><a href="../">鉄道の乗りつぶしマップ</a><br><a href="../castles/">日本100名城・続日本100名城マップ</a></p>
+
+      <h3>データについて</h3>
+      <p class="hint" id="data-source"></p>
+    </div>
+  </div>
+</section>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script type="module" src="js/app.js?v=__V__"></script>
+</body>
+</html>

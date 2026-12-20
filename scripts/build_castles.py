@@ -14,25 +14,19 @@ docs/data/prefs.geojson で確かめ、入っていなければ警告を出す�
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import math
 import re
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
+
+from buildlib import (  # noqa: F401  テストから bc.distance_km などで使う
+    PREFS, Cache, distance_km, extract_yomi, fetch_pages, fetch_wikidata_coords, load_prefs, pref_of,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = ROOT / "raw" / "castles"
 OUT_PATH = ROOT / "docs" / "castles" / "data" / "castles.json"
-PREFS_PATH = ROOT / "docs" / "data" / "prefs.geojson"
-
-API_URL = "https://ja.wikipedia.org/w/api.php"
-WIKIDATA_URL = "https://www.wikidata.org/w/api.php"
-USER_AGENT = "castle-map-build/1.0 (personal hobby project)"
 
 # (一覧の記事名, 種別 1=日本100名城 2=続日本100名城)
 LISTS = [("日本100名城", 1), ("続日本100名城", 2)]
@@ -91,75 +85,9 @@ CHECKED_OK: dict[int, str] = {
     178: "小さな島で、都道府県の範囲（簡略化した境界）に入らないだけ",
 }
 
-PREFS = ["", "北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県", "茨城県", "栃木県", "群馬県",
-         "埼玉県", "千葉県", "東京都", "神奈川県", "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県", "岐阜県",
-         "静岡県", "愛知県", "三重県", "滋賀県", "京都府", "大阪府", "兵庫県", "奈良県", "和歌山県", "鳥取県", "島根県",
-         "岡山県", "広島県", "山口県", "徳島県", "香川県", "愛媛県", "高知県", "福岡県", "佐賀県", "長崎県", "熊本県",
-         "大分県", "宮崎県", "鹿児島県", "沖縄県"]
 
 # 一覧表の列：番号・城名・都道府県・市町村・スタンプ設置場所・備考
 COL_NO, COL_NAME, COL_PREF, COL_CITY = 0, 1, 2, 3
-
-
-# ---------------------------------------------------------------- 取得
-
-
-REQUEST_INTERVAL = 1.5  # 秒。続けて問い合わせると 429（Too Many Requests）になるため
-
-
-def fetch_json(params: dict, url: str = API_URL, retries: int = 4) -> dict:
-    """ウィキペディア（またはウィキデータ）の API を呼んで JSON を返す。
-
-    Args:
-        params: API に渡すパラメータ（format などは自動で付ける）。
-        url: API の URL。
-        retries: 失敗したときに試す回数。
-
-    Returns:
-        API の応答。
-
-    Raises:
-        RuntimeError: 何度か試しても取得できなかったとき。
-    """
-    query = {**params, "format": "json", "formatversion": 2}
-    url = url + "?" + urllib.parse.urlencode(query)
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    last: Exception | None = None
-    for i in range(retries):
-        time.sleep(REQUEST_INTERVAL)
-        try:
-            with urllib.request.urlopen(req, timeout=60) as res:
-                return json.load(res)
-        except urllib.error.HTTPError as e:
-            last = e
-            wait = e.headers.get("Retry-After", "") if e.headers else ""
-            time.sleep(max(int(wait) if wait.isdigit() else 0, 5 * (i + 1)))
-        except OSError as e:  # 接続エラー・タイムアウト
-            last = e
-            time.sleep(5 * (i + 1))
-    raise RuntimeError(f"取得できませんでした（{last}）: {url[:200]}…") from last
-
-
-def cached(name: str, params: dict, refresh: bool, url: str = API_URL) -> dict:
-    """取得結果を raw/castles/ に保存して使い回す。
-
-    ファイル名にはパラメータのハッシュを付けるので、取得する記事が変われば取り直す。
-
-    Args:
-        name: 保存するファイル名の頭。
-        params: fetch_json に渡すパラメータ。
-        refresh: True なら保存済みでも取り直す。
-        url: API の URL。
-    """
-    key = json.dumps([url, params], sort_keys=True, ensure_ascii=False)
-    digest = hashlib.sha1(key.encode()).hexdigest()[:10]
-    path = RAW_DIR / f"{name}_{digest}.json"
-    if path.exists() and not refresh:
-        return json.loads(path.read_text(encoding="utf-8"))
-    data = fetch_json(params, url)
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    return data
 
 
 # ---------------------------------------------------------------- 一覧表の読み取り
@@ -333,130 +261,6 @@ def parse_list(wikitext: str, series: int) -> list[dict]:
     return out
 
 
-# ---------------------------------------------------------------- 記事の座標・読み
-
-YOMI_RE = re.compile(r"（\s*([ぁ-ゖー・ 　]+?)\s*[、，,）;；]")
-
-
-def extract_yomi(extract: str) -> str | None:
-    """記事の冒頭文「熊本城（くまもとじょう）は…」から読みを取り出す。
-
-    Args:
-        extract: 記事の冒頭の文章（プレーンテキスト）。
-
-    Returns:
-        ひらがなの読み。見つからなければ None。
-    """
-    m = YOMI_RE.search(extract[:200])
-    if not m:
-        return None
-    return re.sub(r"[・ 　]", "", m.group(1)) or None
-
-
-def fetch_pages(titles: list[str], refresh: bool) -> dict[str, dict]:
-    """記事ごとの座標・読みを取得する。
-
-    Args:
-        titles: 記事名のリスト。
-        refresh: 保存済みの取得結果を使わず取り直すか。
-
-    Returns:
-        元の記事名 → {"p": [経度, 緯度] or None, "y": 読み or None, "title": 転送後の記事名,
-        "qid": ウィキデータの ID or None, "missing": 記事がないか}。
-    """
-    result: dict[str, dict] = {}
-    batch = 20  # 冒頭文（extracts）を一度に取れる上限
-    for i in range(0, len(titles), batch):
-        chunk = titles[i:i + batch]
-        data = cached(f"pages_{i // batch:02d}", {
-            "action": "query", "titles": "|".join(chunk), "redirects": 1,
-            "prop": "coordinates|extracts|pageprops", "coprimary": "primary", "colimit": "max", "ppprop": "wikibase_item",
-            "exintro": 1, "explaintext": 1, "exlimit": batch,
-        }, refresh)
-        q = data.get("query", {})
-        alias = {t: t for t in chunk}
-        for key in ("normalized", "redirects"):
-            for r in q.get(key, []):
-                for orig, cur in list(alias.items()):
-                    if cur == r["from"]:
-                        alias[orig] = r["to"]
-        pages = {p["title"]: p for p in q.get("pages", [])}
-        for orig, cur in alias.items():
-            p = pages.get(cur, {})
-            co = (p.get("coordinates") or [None])[0]
-            result[orig] = {
-                "p": [round(co["lon"], 5), round(co["lat"], 5)] if co else None,
-                "y": extract_yomi(p.get("extract", "")),
-                "title": cur,
-                "qid": (p.get("pageprops") or {}).get("wikibase_item"),
-                "missing": "missing" in p,
-            }
-    return result
-
-
-def fetch_wikidata_coords(qids: list[str], refresh: bool) -> dict[str, list[float]]:
-    """ウィキデータの座標（P625）を取得する。
-
-    Args:
-        qids: ウィキデータの ID のリスト。
-        refresh: 保存済みの取得結果を使わず取り直すか。
-
-    Returns:
-        ID → [経度, 緯度]。座標のないものは含まない。
-    """
-    out: dict[str, list[float]] = {}
-    batch = 50
-    for i in range(0, len(qids), batch):
-        chunk = qids[i:i + batch]
-        data = cached(f"wikidata_{i // batch:02d}", {"action": "wbgetentities", "ids": "|".join(chunk), "props": "claims"}, refresh, WIKIDATA_URL)
-        for qid, ent in data.get("entities", {}).items():
-            for claim in ent.get("claims", {}).get("P625", []):
-                v = claim.get("mainsnak", {}).get("datavalue", {}).get("value")
-                if v and claim.get("rank") != "deprecated":
-                    out[qid] = [round(v["longitude"], 5), round(v["latitude"], 5)]
-                    break
-    return out
-
-
-def distance_km(a: list[float], b: list[float]) -> float:
-    """2点（[経度, 緯度]）の距離を km で返す（球面近似）。"""
-    lon1, lat1, lon2, lat2 = map(math.radians, (*a, *b))
-    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
-    return 6371 * 2 * math.asin(math.sqrt(h))
-
-
-# ---------------------------------------------------------------- 都道府県の確認
-
-
-def _in_ring(x: float, y: float, ring: list) -> bool:
-    inside = False
-    j = len(ring) - 1
-    for i in range(len(ring)):
-        xi, yi = ring[i][:2]
-        xj, yj = ring[j][:2]
-        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
-            inside = not inside
-        j = i
-    return inside
-
-
-def pref_of(lon: float, lat: float, prefs: dict) -> int | None:
-    """座標が入っている都道府県のコードを返す。どこにも入らなければ None。
-
-    Args:
-        lon: 経度。
-        lat: 緯度。
-        prefs: prefs.geojson（MultiPolygon、properties.c が都道府県コード）。
-    """
-    for f in prefs["features"]:
-        geom = f["geometry"]
-        polys = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
-        for poly in polys:
-            if _in_ring(lon, lat, poly[0]) and not any(_in_ring(lon, lat, h) for h in poly[1:]):
-                return f["properties"]["c"]
-    return None
-
-
 # ---------------------------------------------------------------- 本体
 
 
@@ -469,10 +273,11 @@ def build(refresh: bool) -> tuple[dict, list[str]]:
     Raises:
         ValueError: 一覧の件数や都道府県名がおかしく、そのまま出力できないとき。
     """
+    cache = Cache(RAW_DIR, refresh)
     castles: list[dict] = []
     revs: list[str] = []
     for title, series in LISTS:
-        d = cached(f"list_{series}", {"action": "parse", "page": title, "prop": "wikitext|revid", "redirects": 1}, refresh)
+        d = cache.json(f"list_{series}", {"action": "parse", "page": title, "prop": "wikitext|revid", "redirects": 1})
         castles += parse_list(d["parse"]["wikitext"], series)
         revs.append(str(d["parse"].get("revid", "")))
     castles.sort(key=lambda c: c["no"])
@@ -483,9 +288,9 @@ def build(refresh: bool) -> tuple[dict, list[str]]:
         dup = sorted({n for n in nos if nos.count(n) > 1})
         raise ValueError(f"一覧の番号がそろっていません（足りない: {missing}、重複: {dup}）")
 
-    pages = fetch_pages(sorted({c["w"] for c in castles if c["w"]}), refresh)
-    wd = fetch_wikidata_coords(sorted({p["qid"] for p in pages.values() if p.get("qid")}), refresh)
-    prefs = json.loads(PREFS_PATH.read_text(encoding="utf-8"))
+    pages = fetch_pages(sorted({c["w"] for c in castles if c["w"]}), cache)
+    wd = fetch_wikidata_coords(sorted({p["qid"] for p in pages.values() if p.get("qid")}), cache)
+    prefs = load_prefs()
     warnings: list[str] = []
     out = []
     for c in castles:

@@ -1,0 +1,305 @@
+"""地点のマップ（百名城・道の駅など）のデータを作るスクリプトで共通に使う部品。
+
+ウィキペディア・ウィキデータの取得（取得結果の保存と使い回し）、読みの取り出し、
+距離の計算、座標が入っている都道府県の判定。標準ライブラリだけで動く。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PREFS_PATH = ROOT / "docs" / "data" / "prefs.geojson"
+
+WIKIPEDIA_API = "https://ja.wikipedia.org/w/api.php"
+WIKIDATA_API = "https://www.wikidata.org/w/api.php"
+USER_AGENT = "railway-map-build/1.0 (personal hobby project)"
+REQUEST_INTERVAL = 1.5  # 秒。続けて問い合わせると 429（Too Many Requests）になるため
+
+PREFS = ["", "北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県", "茨城県", "栃木県", "群馬県",
+         "埼玉県", "千葉県", "東京都", "神奈川県", "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県", "岐阜県",
+         "静岡県", "愛知県", "三重県", "滋賀県", "京都府", "大阪府", "兵庫県", "奈良県", "和歌山県", "鳥取県", "島根県",
+         "岡山県", "広島県", "山口県", "徳島県", "香川県", "愛媛県", "高知県", "福岡県", "佐賀県", "長崎県", "熊本県",
+         "大分県", "宮崎県", "鹿児島県", "沖縄県"]
+
+
+# ---------------------------------------------------------------- 取得
+
+
+def fetch_bytes(url: str, retries: int = 4, user_agent: str = USER_AGENT) -> bytes:
+    """URL の中身を取得する。
+
+    Args:
+        url: 取得する URL。
+        retries: 失敗したときに試す回数。
+        user_agent: 名乗る User-Agent。
+
+    Returns:
+        取得した中身。
+
+    Raises:
+        RuntimeError: 何度か試しても取得できなかったとき。
+    """
+    req = urllib.request.Request(url, headers={"User-Agent": user_agent})
+    last: Exception | None = None
+    for i in range(retries):
+        time.sleep(REQUEST_INTERVAL)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as res:
+                return res.read()
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code == 404:
+                break
+            wait = e.headers.get("Retry-After", "") if e.headers else ""
+            time.sleep(max(int(wait) if wait.isdigit() else 0, 5 * (i + 1)))
+        except OSError as e:  # 接続エラー・タイムアウト
+            last = e
+            time.sleep(5 * (i + 1))
+    raise RuntimeError(f"取得できませんでした（{last}）: {url[:200]}…") from last
+
+
+def fetch_json(params: dict, url: str = WIKIPEDIA_API, retries: int = 4, user_agent: str = USER_AGENT) -> dict:
+    """ウィキペディア（またはウィキデータ）の API を呼んで JSON を返す。
+
+    Args:
+        params: API に渡すパラメータ（format などは自動で付ける）。
+        url: API の URL。
+        retries: 失敗したときに試す回数。
+        user_agent: 名乗る User-Agent。
+    """
+    query = {**params, "format": "json", "formatversion": 2}
+    return json.loads(fetch_bytes(url + "?" + urllib.parse.urlencode(query), retries, user_agent))
+
+
+class Cache:
+    """取得結果を raw/<名前>/ に保存して使い回す。
+
+    ファイル名にはパラメータのハッシュを付けるので、取得する内容が変われば取り直す。
+    """
+
+    def __init__(self, raw_dir: Path, refresh: bool = False, user_agent: str = USER_AGENT):
+        """
+        Args:
+            raw_dir: 保存先のフォルダ。
+            refresh: True なら保存済みでも取り直す。
+            user_agent: 名乗る User-Agent。
+        """
+        self.raw_dir = raw_dir
+        self.refresh = refresh
+        self.user_agent = user_agent
+
+    def _path(self, name: str, key: object, suffix: str) -> Path:
+        digest = hashlib.sha1(json.dumps(key, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
+        return self.raw_dir / f"{name}_{digest}{suffix}"
+
+    def json(self, name: str, params: dict, url: str = WIKIPEDIA_API) -> dict:
+        """API の応答を、保存済みならそれを、なければ取得して返す。"""
+        path = self._path(name, [url, params], ".json")
+        if path.exists() and not self.refresh:
+            return json.loads(path.read_text(encoding="utf-8"))
+        data = fetch_json(params, url, user_agent=self.user_agent)
+        self.raw_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return data
+
+    def url_json(self, name: str, url: str) -> dict:
+        """URL の JSON を、保存済みならそれを、なければ取得して返す（ウィキメディア以外の API 用）。"""
+        return json.loads(self.file(name, url, ".json"))
+
+    def file(self, name: str, url: str, suffix: str) -> bytes:
+        """ファイルを、保存済みならそれを、なければ取得して返す。"""
+        path = self._path(name, url, suffix)
+        if path.exists() and not self.refresh:
+            return path.read_bytes()
+        data = fetch_bytes(url, user_agent=self.user_agent)
+        self.raw_dir.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return data
+
+
+# ---------------------------------------------------------------- ウィキペディア・ウィキデータ
+
+YOMI_RE = re.compile(r"（\s*([ぁ-ゖー・ 　]+?)\s*[、，,）;；]")
+
+
+def extract_yomi(extract: str, pattern: re.Pattern = YOMI_RE) -> str | None:
+    """記事の冒頭文「熊本城（くまもとじょう）は…」から読みを取り出す。
+
+    Args:
+        extract: 記事の冒頭の文章（プレーンテキスト）。
+        pattern: 読みを取り出す正規表現（グループ1が読み）。
+
+    Returns:
+        読み（中黒と空白は除く）。見つからなければ None。
+    """
+    m = pattern.search(extract[:200])
+    if not m:
+        return None
+    return re.sub(r"[・ 　]", "", m.group(1)) or None
+
+
+def fetch_pages(titles: list[str], cache: Cache, pattern: re.Pattern = YOMI_RE,
+                ppprop: str = "wikibase_item") -> dict[str, dict]:
+    """記事ごとの座標・読みを取得する。
+
+    Args:
+        titles: 記事名のリスト。
+        cache: 取得結果の保存先。
+        pattern: 読みを取り出す正規表現。
+        ppprop: 取得するページの属性（"wikibase_item|disambiguation" なら曖昧さ回避かもわかる）。
+
+    Returns:
+        元の記事名 → {"p": [経度, 緯度] or None, "y": 読み or None, "title": 転送後の記事名,
+        "qid": ウィキデータの ID or None, "missing": 記事がないか, "disambig": 曖昧さ回避のページか}。
+    """
+    result: dict[str, dict] = {}
+    batch = 20  # 冒頭文（extracts）を一度に取れる上限
+    for i in range(0, len(titles), batch):
+        chunk = titles[i:i + batch]
+        data = cache.json(f"pages_{i // batch:02d}", {
+            "action": "query", "titles": "|".join(chunk), "redirects": 1,
+            "prop": "coordinates|extracts|pageprops", "coprimary": "primary", "colimit": "max", "ppprop": ppprop,
+            "exintro": 1, "explaintext": 1, "exlimit": batch,
+        })
+        q = data.get("query", {})
+        alias = {t: t for t in chunk}
+        for key in ("normalized", "redirects"):
+            for r in q.get(key, []):
+                for orig, cur in list(alias.items()):
+                    if cur == r["from"]:
+                        alias[orig] = r["to"]
+        pages = {p["title"]: p for p in q.get("pages", [])}
+        for orig, cur in alias.items():
+            p = pages.get(cur, {})
+            co = (p.get("coordinates") or [None])[0]
+            result[orig] = {
+                "p": [round(co["lon"], 5), round(co["lat"], 5)] if co else None,
+                "y": extract_yomi(p.get("extract", ""), pattern),
+                "title": cur,
+                "qid": (p.get("pageprops") or {}).get("wikibase_item"),
+                "missing": "missing" in p,
+                "disambig": "disambiguation" in (p.get("pageprops") or {}),
+            }
+    return result
+
+
+def claim_coord(entity: dict) -> list[float] | None:
+    """ウィキデータの項目の座標（P625）。非推奨のものは使わない。"""
+    for claim in entity.get("claims", {}).get("P625", []):
+        v = claim.get("mainsnak", {}).get("datavalue", {}).get("value")
+        if v and claim.get("rank") != "deprecated":
+            return [round(v["longitude"], 5), round(v["latitude"], 5)]
+    return None
+
+
+def fetch_wikidata_entities(qids: list[str], cache: Cache, props: str = "claims", name: str = "wikidata",
+                            extra: dict | None = None) -> dict[str, dict]:
+    """ウィキデータの項目を50件ずつ取得する。
+
+    Args:
+        qids: ウィキデータの ID のリスト。
+        cache: 取得結果の保存先。
+        props: 取得する内容（wbgetentities の props）。
+        name: 保存するファイル名の頭。
+        extra: wbgetentities に足すパラメータ（languages など）。
+
+    Returns:
+        ID → 項目。
+    """
+    out: dict[str, dict] = {}
+    batch = 50
+    for i in range(0, len(qids), batch):
+        chunk = qids[i:i + batch]
+        data = cache.json(f"{name}_{i // batch:02d}",
+                          {"action": "wbgetentities", "ids": "|".join(chunk), "props": props, **(extra or {})},
+                          WIKIDATA_API)
+        out.update(data.get("entities", {}))
+    return out
+
+
+def fetch_wikidata_coords(qids: list[str], cache: Cache) -> dict[str, list[float]]:
+    """ウィキデータの座標（P625）を取得する。
+
+    Returns:
+        ID → [経度, 緯度]。座標のないものは含まない。
+    """
+    out = {}
+    for qid, ent in fetch_wikidata_entities(qids, cache).items():
+        p = claim_coord(ent)
+        if p:
+            out[qid] = p
+    return out
+
+
+# ---------------------------------------------------------------- 距離・都道府県
+
+
+def distance_km(a: list[float], b: list[float]) -> float:
+    """2点（[経度, 緯度]）の距離を km で返す（球面近似）。"""
+    lon1, lat1, lon2, lat2 = map(math.radians, (*a, *b))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(h))
+
+
+def load_prefs() -> dict:
+    """都道府県の境界（docs/data/prefs.geojson）。"""
+    return json.loads(PREFS_PATH.read_text(encoding="utf-8"))
+
+
+def _in_ring(x: float, y: float, ring: list) -> bool:
+    inside = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i][:2]
+        xj, yj = ring[j][:2]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def pref_of(lon: float, lat: float, prefs: dict) -> int | None:
+    """座標が入っている都道府県のコードを返す。どこにも入らなければ None。
+
+    Args:
+        lon: 経度。
+        lat: 緯度。
+        prefs: prefs.geojson（MultiPolygon、properties.c が都道府県コード）。
+    """
+    for f in prefs["features"]:
+        geom = f["geometry"]
+        polys = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
+        for poly in polys:
+            if _in_ring(lon, lat, poly[0]) and not any(_in_ring(lon, lat, h) for h in poly[1:]):
+                return f["properties"]["c"]
+    return None
+
+
+def nearest_pref(lon: float, lat: float, prefs: dict, codes: list[int], max_km: float = 5) -> int | None:
+    """どの都道府県にも入らない海沿い・島の地点を、近くの都道府県に寄せる。
+
+    簡略化した境界からはみ出しただけの地点のため。codes の中で、境界の頂点が max_km 以内にある
+    都道府県のうち一番近いものを返す。なければ None。
+    """
+    best, best_d = None, max_km
+    for f in prefs["features"]:
+        c = f["properties"]["c"]
+        if c not in codes:
+            continue
+        geom = f["geometry"]
+        polys = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
+        for poly in polys:
+            for x, y, *_ in poly[0]:
+                d = distance_km([lon, lat], [x, y])
+                if d < best_d:
+                    best, best_d = c, d
+    return best

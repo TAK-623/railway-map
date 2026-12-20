@@ -205,10 +205,7 @@ function onMapClick(e) {
     const pf = map.queryRenderedFeatures(e.point, { layers: ["pref-fill"] });
     if (pf.length) return showPrefPopup(pf[0].id, e.lngLat);
   }
-  if (map.getZoom() < 8) {
-    // 引いた状態ではタップした場所へ寄る
-    map.easeTo({ center: e.lngLat, zoom: Math.min(map.getZoom() + 2.5, 10) });
-  }
+  // 何もない所のタップでは動かさない（拡大はダブルタップかピンチ。タップで寄ると誤操作が多いため）
 }
 
 function openPopup(lngLat, html, bind) {

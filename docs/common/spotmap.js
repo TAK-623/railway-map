@@ -185,10 +185,7 @@ function onMapClick(e) {
       .sort((a, b) => dist2(map.project(a.p), e.point) - dist2(map.project(b.p), e.point))[0];
     return showPopup(near.id);
   }
-  if (map.getZoom() < (cfg.labelZoom ?? 7)) {
-    // 引いた状態ではタップした場所へ寄る
-    map.easeTo({ center: e.lngLat, zoom: Math.min(map.getZoom() + 2.5, 10) });
-  }
+  // 何もない所のタップでは動かさない（拡大はダブルタップかピンチ。タップで寄ると誤操作が多いため）
 }
 
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;

@@ -3,7 +3,7 @@
 全国の鉄道（JR・私鉄・地下鉄・路面電車など）の乗車区間と訪問駅を地図に記録する、自分用の Web アプリです。
 iPhone でも PC でも同じ画面で使えます（ホーム画面に追加するとアプリのように使えます）。
 
-同じサイトに、別のページとして **日本100名城・続日本100名城マップ**（`/castles/`、[下記](#日本100名城続日本100名城マップ)）と **道の駅マップ**（`/michinoeki/`、[下記](#道の駅マップ)）もあります。
+同じサイトに、別のページとして **日本100名城・続日本100名城マップ**（`/castles/`、[下記](#日本100名城続日本100名城マップ)）、**道の駅マップ**（`/michinoeki/`、[下記](#道の駅マップ)）、**SA・PAマップ**（`/sapa/`、[下記](#sapaマップ)）、**国道マップ**（`/kokudo/`、[下記](#国道マップ)）もあります。
 
 ## できること
 
@@ -48,17 +48,29 @@ docs/                    GitHub Pages で公開するサイト本体
     js/app.js            道の駅の設定（spotmap.js に渡す）
     css/michinoeki.css
     data/stations.json   scripts/build_michinoeki.py が生成するデータ
+  sapa/                  SA・PAマップ
+    index.html
+    js/app.js            SA・PAの設定（spotmap.js に渡す）
+    css/sapa.css
+    data/sapa.json       scripts/build_sapa.py が生成するデータ
+  kokudo/                国道マップ（記録はしない。選んだ国道を強調するだけ）
+    index.html
+    js/app.js            国道の一覧・検索・地図の強調
+    css/kokudo.css
+    data/routes.json     scripts/build_kokudo.py が生成するデータ
 scripts/build_data.py    国土数値情報から data/ を作る前処理（標準ライブラリのみ）
 scripts/buildlib.py      地点のマップのデータ作りの共通部品（取得と保存・読み・都道府県の判定）
 scripts/build_castles.py ウィキペディアから castles/data/castles.json を作る前処理（標準ライブラリのみ）
 scripts/build_michinoeki.py 国交省の一覧などから michinoeki/data/stations.json を作る前処理（標準ライブラリのみ）
+scripts/build_sapa.py    OpenStreetMap と国土数値情報から sapa/data/sapa.json を作る前処理（標準ライブラリのみ）
+scripts/build_kokudo.py  OpenStreetMap から kokudo/data/routes.json を作る前処理（標準ライブラリのみ）
 scripts/castles_vault_sync.py 百名城の記録と Obsidian のノートの観光日をつなぐ（標準ライブラリのみ）
 tests/                   前処理のテスト（python -m pytest tests）
 ```
 
 マップを増やすときは、`docs/<名前>/` に同じ形でページを作り、`common/` の部品を使います。
 地点を訪ねるマップ（百名城・道の駅のように「行った・行っていない」を記録するもの）は、`js/app.js` にデータの読み方と表示の違いを書いて `common/spotmap.js` の `startSpotMap` に渡すだけで作れます。
-記録はマップごとに別のファイル（鉄道は `records.json`、百名城は `castles.json`、道の駅は `michinoeki.json`）に保存します。
+記録はマップごとに別のファイル（鉄道は `records.json`、百名城は `castles.json`、道の駅は `michinoeki.json`、SA・PAは `sapa.json`）に保存します。国道マップは記録をしないので、同期の設定もありません。
 
 - 地図：MapLibre GL JS ＋ 地理院タイル（淡色地図）
 - 記録はまずブラウザ内（localStorage）に保存され、同期を設定するとGitHubにも保存されます
@@ -83,7 +95,7 @@ tests/                   前処理のテスト（python -m pytest tests）
 4. もう一方の端末でも同じ設定をする
 
 リポジトリとトークンは、同じブラウザなら全マップで共通です（どれかで設定すれば、ほかのマップでもそのまま同期できます）。
-ファイルパスはマップごとに別で、百名城は既定で `castles.json`、道の駅は `michinoeki.json` に保存します。
+ファイルパスはマップごとに別で、百名城は既定で `castles.json`、道の駅は `michinoeki.json`、SA・PAは `sapa.json` に保存します。
 iPhone のホーム画面に追加したアプリは保存場所がアプリごとに分かれるので、ホーム画面に置いたマップごとに設定します。
 
 記録を変更すると数秒後に自動で同期されます。アプリを開いたとき・画面に戻ったときにも同期します。
@@ -209,3 +221,70 @@ python -m pytest tests
 - 駅の一覧・登録回・紹介ページ：国土交通省「道の駅」一覧
 - 位置：国土数値情報（道の駅データ）（国土交通省、使用許諾は非商用）、ウィキデータ（CC0）、ウィキペディア（CC BY-SA 4.0）、OpenStreetMap（© OpenStreetMap contributors、ODbL）、国土地理院の住所検索・逆ジオコーダ
 - 読み：ウィキペディア日本語版の各駅の記事（CC BY-SA 4.0）
+
+## SA・PAマップ
+
+`/sapa/` のページです。全国の高速道路の SA（サービスエリア）・PA（パーキングエリア）に行ったかを記録します。
+
+- **地図**：SA は緑の縁、PA は黒い縁の点。行った所は赤。拡大すると名前も出る
+- **数え方**：上り・下り（内回り・外回り、東行き・西行きなど）で分かれている施設は、名前ごとにまとめて1か所として数える
+- **範囲**：高速自動車国道、自動車専用道路（無料区間を含む）、本四高速、首都高・阪神高速などの都市高速、京葉道路・第二神明などの一般有料道路やバイパス（2026年12月の作成時は SA 137・PA 419 の 556 か所）
+- **一覧**：地方 → 都道府県の順に開いて、チェックでまとめて「行った」にできる。SA・PA の絞り込み、まだ行っていない所だけの表示
+- **ふきだし**：路線名・所在地、記事があれば Wikipedia へのリンク
+- **検索**：名前・路線名（例：東名）・都道府県・市町村で探す
+- **記録タブ・達成率・同期・写真・バックアップ**：百名城のマップと同じ（記録は `sapa.json`）
+
+記録の ID は `<都道府県コード2桁>-<名前>`（例：`14-海老名SA`）です。施設が改名すると別の施設として扱われます。
+
+### データの更新
+
+```bash
+python scripts/build_sapa.py --refresh  # OpenStreetMap・国土数値情報を取り直して作る
+python scripts/build_sapa.py            # raw/sapa/ に保存した取得結果で作り直す
+python -m pytest tests
+```
+
+- 高速道路の線は国土数値情報「高速道路時系列データ（N06）」の 2025 年版。いま供用している区間だけを使う
+- SA・PA は OpenStreetMap の休憩施設（`highway=services`・`highway=rest_area`）のうち、名前が「◯◯SA」「◯◯PA」（「◯◯サービスエリア」、NEXCO中日本の EXPASA・NEOPASA・Pasar を含む）のもの。道の駅・コインパーキングなどは名前で除く。道の駅を兼ねる施設（「富楽里PA;道の駅富楽里とみやま」）は SA・PA として入れる
+- N06 には京葉道路・横浜横須賀道路・第二神明・播但連絡道路などの一般有料道路やバイパスが入っていないので、名前が SA・PA なら N06 の線から離れていても入れる（作成時 47 か所）。作るときにその数を表示する
+- 同じ名前で 5km 以内にある施設は、上り・下りなどの組としてまとめる
+- 路線名は、近くの高速道路の OpenStreetMap の名前（なければ国土数値情報の法令上の路線名。どちらもない数か所は路線名なし）。都道府県・市町村は国土地理院の逆ジオコーダで調べる
+- OpenStreetMap に名前のない施設は載らない。作るときに、使わなかった施設の数を表示する
+- Overpass API（OpenStreetMap の検索）は混んでいると断られるので、地域を区切って問い合わせ、断られたら間をあけて取り直す
+
+### 出典
+
+- SA・PA の名前と位置：OpenStreetMap（© OpenStreetMap contributors、ODbL）。`docs/sapa/data/sapa.json` は ODbL です
+- 高速道路の線：国土数値情報（高速道路時系列データ）（国土交通省、CC BY 4.0）
+- 所在地：国土地理院の逆ジオコーダ
+
+## 国道マップ
+
+`/kokudo/` のページです。国道を選ぶと、その国道が通っている所を地図で太く表示します。走った記録は付けません。
+
+- **地図**：全国の国道を細い青い線で表示。選んだ国道は赤い太線（フェリーで結ばれる海上区間は破線）
+- **選び方**：一覧（番号の範囲ごと）、検索（番号・起点や終点の地名）、地図の線をタップ。重なっている所をタップすると、どの国道かを選べる
+- **選んだ国道**：起点・終点、通る都道府県、重なる区間がある国道、Wikipedia へのリンク。都道府県をタップすると、その都道府県を通る国道の一覧になる
+- **都道府県で絞り込み**：一覧と地図を、その都道府県を通る国道だけにする
+- 選んだ国道は URL の末尾（例：`/kokudo/#1`）に入るので、開き直しても同じ国道が出る
+
+### データの更新
+
+```bash
+python scripts/build_kokudo.py --refresh  # OpenStreetMap を取り直して作る（時間がかかる）
+python scripts/build_kokudo.py            # raw/kokudo/ に保存した取得結果で作り直す
+python -m pytest tests
+```
+
+- OpenStreetMap の国道のルート（`route=road`・`network=JP:national`）を全部取り、ルートに含まれる道の形を取る
+- バイパス・支線のルートもその国道に含める。名前が「旧道」「旧国道」などのルート、工事中・計画中の道は除く
+- 2つ以上の国道が重なる区間（ルートの `ref` が `1;8` など）は1本の線にして、両方の番号を持たせる
+- つながる道をつないでから、ずれ 25m 以内で点を間引き、座標は前の点との差の整数（1e-5 度単位）で持つ
+- 通る都道府県は、線の上を約 1km ごとに調べる
+- 欠番（109・110・111・214・215・216号）を除いた 459 路線が対象。OpenStreetMap にルートがない国道は、ページの「データについて」に出す
+- 2026年12月の作成時は 458 路線。478号（京都縦貫自動車道の一部）は OpenStreetMap に国道のルートがなく、線がない
+- 取り寄せる道は約13万5千本・保存すると約200MB。Overpass が混んでいると取り直しが続き、全部で3時間ほどかかった。途中で止まっても、取れた分は raw/kokudo/ に残るので、もう一度実行すれば続きから取る
+
+### 出典
+
+- 国道の線・起点・終点：OpenStreetMap（© OpenStreetMap contributors、ODbL）。`docs/kokudo/data/routes.json` は ODbL です

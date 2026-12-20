@@ -1,0 +1,5 @@
+/* SA・PAマップだけで使うスタイル（共通は ../css/style.css と ../css/spot.css） */
+
+/* SA は緑、PA は濃い灰色の札 */
+.badge.sa { background: #1a7f37; }
+.badge.pa { background: #57606a; }

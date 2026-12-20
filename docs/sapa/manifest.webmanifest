@@ -1,0 +1,10 @@
+{
+  "name": "SA・PAマップ",
+  "short_name": "SA・PA",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1f6feb",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

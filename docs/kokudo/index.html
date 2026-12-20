@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>国道マップ</title>
+<meta name="theme-color" content="#1f6feb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="国道">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="../css/style.css?v=__V__">
+<link rel="stylesheet" href="css/kokudo.css?v=__V__">
+</head>
+<body>
+<div id="map"></div>
+
+<div id="loading">データを読み込み中…</div>
+
+<div id="sel-chip" hidden><i></i><span></span><button type="button" aria-label="選ぶのをやめる">×</button></div>
+
+<section id="panel" class="collapsed">
+  <div id="panel-handle" aria-label="パネルを開閉"><span></span></div>
+  <div id="summary"></div>
+  <div id="searchbox">
+    <input type="search" id="search" placeholder="番号・地名で探す（例：246、日光）" enterkeyhint="search">
+    <div id="search-results"></div>
+  </div>
+  <nav id="tabs">
+    <button data-tab="list" class="active">一覧</button>
+    <button data-tab="route">選んだ国道</button>
+    <button data-tab="about">このページについて</button>
+  </nav>
+  <div id="tab-body">
+    <div class="tab" id="tab-list">
+      <label>都道府県で絞り込む
+        <select id="pref-filter"><option value="0">すべての都道府県</option></select>
+      </label>
+      <div id="route-list"></div>
+      <p class="hint">国道を選ぶと、地図でその国道が通っている所が太く表示されます。地図の線をタップしても選べます。</p>
+    </div>
+
+    <div class="tab hidden" id="tab-route"></div>
+
+    <div class="tab hidden" id="tab-about">
+      <h3>ほかのマップ</h3>
+      <p><a href="../">鉄道の乗りつぶしマップ</a><br><a href="../castles/">日本100名城・続日本100名城マップ</a><br><a href="../michinoeki/">道の駅マップ</a><br><a href="../sapa/">SA・PAマップ</a></p>
+
+      <h3>データについて</h3>
+      <p class="hint" id="data-source"></p>
+    </div>
+  </div>
+</section>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script type="module" src="js/app.js?v=__V__"></script>
+</body>
+</html>

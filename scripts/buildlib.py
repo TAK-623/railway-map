@@ -21,6 +21,7 @@ PREFS_PATH = ROOT / "docs" / "data" / "prefs.geojson"
 
 WIKIPEDIA_API = "https://ja.wikipedia.org/w/api.php"
 WIKIDATA_API = "https://www.wikidata.org/w/api.php"
+OVERPASS_API = "https://overpass-api.de/api/interpreter"
 USER_AGENT = "railway-map-build/1.0 (personal hobby project)"
 REQUEST_INTERVAL = 1.5  # 秒。続けて問い合わせると 429（Too Many Requests）になるため
 
@@ -65,6 +66,41 @@ def fetch_bytes(url: str, retries: int = 4, user_agent: str = USER_AGENT) -> byt
             last = e
             time.sleep(5 * (i + 1))
     raise RuntimeError(f"取得できませんでした（{last}）: {url[:200]}…") from last
+
+
+def fetch_overpass(query: str, retries: int = 6, user_agent: str = USER_AGENT, timeout: int = 400) -> bytes:
+    """Overpass API（OpenStreetMap の検索）に問い合わせる。
+
+    混んでいると 502・504・429 で断られたり、返事が来ないまま時間切れになったりするので、
+    間をあけて取り直す。
+
+    Args:
+        query: Overpass QL の問い合わせ。
+        retries: 試す回数。
+        user_agent: 名乗る User-Agent。
+        timeout: 返事を待つ秒数。
+
+    Returns:
+        応答（JSON のバイト列）。
+
+    Raises:
+        RuntimeError: 何度か試しても取得できなかったとき。
+    """
+    data = urllib.parse.urlencode({"data": query}).encode()
+    last: Exception | None = None
+    for i in range(retries):
+        req = urllib.request.Request(OVERPASS_API, data=data, headers={"User-Agent": user_agent})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as res:
+                return res.read()
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code == 400:  # 問い合わせの書き方の誤り。取り直しても同じ
+                break
+        except OSError as e:  # 接続エラー・タイムアウト
+            last = e
+        time.sleep(20 * (i + 1))
+    raise RuntimeError(f"Overpass から取得できませんでした（{last}）: {query[:120]}…") from last
 
 
 def fetch_json(params: dict, url: str = WIKIPEDIA_API, retries: int = 4, user_agent: str = USER_AGENT) -> dict:
@@ -114,6 +150,19 @@ class Cache:
     def url_json(self, name: str, url: str) -> dict:
         """URL の JSON を、保存済みならそれを、なければ取得して返す（ウィキメディア以外の API 用）。"""
         return json.loads(self.file(name, url, ".json"))
+
+    def overpass(self, name: str, query: str) -> dict:
+        """Overpass API（OpenStreetMap の検索）の応答を、保存済みならそれを、なければ取得して返す。"""
+        path = self._path(name, query, ".json")
+        if path.exists() and not self.refresh:
+            return json.loads(path.read_text(encoding="utf-8"))
+        raw = fetch_overpass(query, user_agent=self.user_agent)
+        data = json.loads(raw)
+        if data.get("remark"):  # サーバー側の時間切れなど。途中までの結果は保存しない
+            raise RuntimeError(f"Overpass の応答に注意書きがあります: {data['remark'][:200]}")
+        self.raw_dir.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+        return data
 
     def file(self, name: str, url: str, suffix: str) -> bytes:
         """ファイルを、保存済みならそれを、なければ取得して返す。"""
@@ -282,6 +331,32 @@ def pref_of(lon: float, lat: float, prefs: dict) -> int | None:
             if _in_ring(lon, lat, poly[0]) and not any(_in_ring(lon, lat, h) for h in poly[1:]):
                 return f["properties"]["c"]
     return None
+
+
+class PrefIndex:
+    """座標が入っている都道府県を、たくさんの点について速く調べる（外枠の四角で先に絞る）。"""
+
+    def __init__(self, prefs: dict):
+        """
+        Args:
+            prefs: prefs.geojson（MultiPolygon、properties.c が都道府県コード）。
+        """
+        self.polys = []
+        for f in prefs["features"]:
+            geom = f["geometry"]
+            polys = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
+            for poly in polys:
+                xs = [q[0] for q in poly[0]]
+                ys = [q[1] for q in poly[0]]
+                self.polys.append((min(xs), min(ys), max(xs), max(ys), poly, f["properties"]["c"]))
+
+    def of(self, lon: float, lat: float) -> int | None:
+        """都道府県コード。どこにも入らなければ None。"""
+        for x0, y0, x1, y1, poly, c in self.polys:
+            if x0 <= lon <= x1 and y0 <= lat <= y1:
+                if _in_ring(lon, lat, poly[0]) and not any(_in_ring(lon, lat, h) for h in poly[1:]):
+                    return c
+        return None
 
 
 def nearest_pref(lon: float, lat: float, prefs: dict, codes: list[int], max_km: float = 5) -> int | None:

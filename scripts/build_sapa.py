@@ -7,6 +7,8 @@
    N06 には京葉道路・横浜横須賀道路・第二神明などの一般有料道路やバイパスがないので、
    名前が SA・PA なら N06 の線から離れていても入れ、その数を知らせる
 3. 上り・下りなどで分かれている施設を、名前と距離でまとめて1か所にする
+   OpenStreetMap にない SA・PA は、ウィキデータ（「サービスエリア」「パーキングエリア」の項目で、
+   位置があり廃止されていないもの）から足す。近くに同じ種類の施設があれば足さない
 4. 路線名（近くの高速道路の OSM の名前）、都道府県・市町村（国土地理院の逆ジオコーダ）を付ける
 
 取得結果は raw/sapa/ に保存し、2回目からはそれを使う（--refresh で取り直す）。
@@ -24,6 +26,7 @@ import math
 import re
 import sys
 import unicodedata
+import urllib.parse
 import zipfile
 from collections import defaultdict
 from datetime import date
@@ -44,6 +47,8 @@ TILE_DEG = 2        # OSM に問い合わせる範囲（度）。全国を一度
 NEAR_M = 1000       # 高速道路の線からこれより離れた施設は使わない（一般道の同名の駐車場など）
 GROUP_KM = 5.0      # 同じ名前の施設がこれより近ければ、上り・下りなどの組としてまとめる
 ROUTE_KM = 3.0      # 路線名を付けるとき、これより遠い道の名前は使わない
+WD_CLASSES = ("Q60985097", "Q785979")  # ウィキデータの「サービスエリア」「パーキングエリア」
+WD_NEAR_KM = 3.0   # ウィキデータの項目は、これより近くに同じ種類（SA・PA）の施設があれば足さない
 NUDGES = [(dx * s, dy * s) for s in (0.003, 0.01) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))]  # 都道府県を調べ直すときのずらし（度）
 
 # 「海老名SA (上り)」「江戸崎PA(外回り)」「大井PA 西行き」などから、名前と種類を取り出す
@@ -215,6 +220,65 @@ def route_name(p: tuple[float, float], roads: list[dict]) -> str | None:
     return "／".join(x.strip() for x in best.split(";") if x.strip()) if best else None
 
 
+# ---------------------------------------------------------------- ウィキデータ
+
+
+def fetch_wikidata(cache: Cache) -> list[dict]:
+    """ウィキデータの日本の SA・PA（位置があり、廃止されていないもの）を集める。
+
+    Returns:
+        [{"q", "label", "p": (経度, 緯度), "w": 日本語版ウィキペディアの記事名 or None}]
+    """
+    query = (
+        "SELECT ?item ?itemLabel ?coord ?article WHERE {"
+        f" VALUES ?cls {{ {' '.join('wd:' + c for c in WD_CLASSES)} }}"
+        " ?item wdt:P31 ?cls ; wdt:P17 wd:Q17 ; wdt:P625 ?coord ."
+        " FILTER NOT EXISTS { ?item wdt:P576 [] } FILTER NOT EXISTS { ?item wdt:P3999 [] }"
+        " OPTIONAL { ?article schema:about ?item ; schema:isPartOf <https://ja.wikipedia.org/> }"
+        ' SERVICE wikibase:label { bd:serviceParam wikibase:language "ja,en". } }'
+    )
+    url = "https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": query, "format": "json"})
+    rows = cache.url_json("wikidata", url)["results"]["bindings"]
+    out: dict[str, dict] = {}
+    for r in rows:
+        m = re.fullmatch(r"Point\(([-\d.]+) ([-\d.]+)\)", r["coord"]["value"])
+        if not m:
+            continue
+        q = r["item"]["value"].rsplit("/", 1)[1]
+        article = r.get("article", {}).get("value")
+        out.setdefault(q, {
+            "q": q, "label": r["itemLabel"]["value"], "p": (float(m.group(1)), float(m.group(2))),
+            "w": urllib.parse.unquote(article.rsplit("/", 1)[1]).replace("_", " ") if article else None,
+        })
+    return list(out.values())
+
+
+def wikidata_extra(spots: list[dict], items: list[dict]) -> list[dict]:
+    """OpenStreetMap から作った施設にない SA・PA を、ウィキデータの項目から作る。
+
+    名前が SA・PA と読めない項目（道の駅・インターチェンジなど）と、
+    WD_NEAR_KM 以内に同じ種類の施設がある項目（「船河原PA」と「船川原PA」のような表記ゆれを含む）は使わない。
+
+    Args:
+        spots: group() の結果。
+        items: fetch_wikidata() の結果。
+
+    Returns:
+        group() と同じ形の施設のリスト。
+    """
+    out: list[dict] = []
+    for it in sorted(items, key=lambda x: x["q"]):
+        parsed = parse_name(it["label"])
+        if not parsed:
+            continue
+        base, kind = parsed
+        if any(s["k"] == kind and dist_km(s["p"], it["p"]) <= WD_NEAR_KM for s in spots + out):
+            continue
+        out.append({"n": f"{base}{kind}", "k": kind, "p": it["p"], "parts": 1, "far": False,
+                    "w": it["w"], "osm": [], "wd": it["q"]})
+    return out
+
+
 # ---------------------------------------------------------------- まとめ
 
 
@@ -286,10 +350,14 @@ def build(refresh: bool) -> tuple[dict, list[str]]:
     facilities, roads = fetch_osm(cache, tiles)
     found, counts = collect(facilities, index)
     spots = group(found)
+    extra = wikidata_extra(spots, fetch_wikidata(cache))
+    spots += extra
 
     prefs = PrefIndex(load_prefs())
     cities = CityChecker(Cache(RAW, refresh=False))
     notes = [f"{k}：{v}件（使っていません）" for k, v in sorted(counts.items())]
+    if extra:
+        notes.append(f"ウィキデータから足した SA・PA：{len(extra)}か所（{'、'.join(s['n'] for s in extra)}）")
     far = sum(1 for s in spots if s["far"])
     if far:
         notes.append(f"国の高速道路データ（N06）の線から{NEAR_M // 1000}km以上離れた SA・PA（一般有料道路・バイパスなど）：{far}か所（入れています）")
@@ -329,7 +397,7 @@ def build(refresh: bool) -> tuple[dict, list[str]]:
     out.sort(key=lambda s: (s["pf"], -s["p"][1]))
 
     data = {
-        "source": "OpenStreetMap（© OpenStreetMap contributors、ODbL）",
+        "source": "OpenStreetMap（© OpenStreetMap contributors、ODbL）。OpenStreetMap にない数か所はウィキデータ（CC0）",
         "lines": "国土数値情報（高速道路時系列データ 2025年、国土交通省）",
         "built": date.today().isoformat(),
         "regions": [{"n": name, "pf": pfs} for name, pfs in REGIONS],

@@ -46,6 +46,8 @@ const unit = () => cfg.unit || "";
  * @param {string} c.unit         数える単位（"城"・"駅"）
  * @param {string} c.exportName   書き出すファイル名の頭
  * @param {number} [c.labelZoom]  名前を出し始めるズーム
+ * @param {boolean} [c.labelCollide]  true なら、名前の枠が重なる地点は名前を出さない（引いた地図向け）
+ * @param {(it: object) => number} [c.labelPriority]  labelCollide のとき、名前を先に出す順（小さいほど先）
  * @param {Array<{label, test?, expr?}>} [c.filters] 一覧と地図の絞り込み（expr は地図の filter 式）
  * @param {(it) => object} [c.featureProps]  地図の地点に持たせる属性（paint で使う）
  * @param {(visited) => object} [c.paint]    地点の circle の paint（visited は訪問済みかの式）
@@ -149,8 +151,9 @@ function updateLabels() {
   const want = new Set();
   if (map.getZoom() >= (cfg.labelZoom ?? 7)) {
     const b = map.getBounds();
-    for (const it of items) {
-      if (filterOk(it) && b.contains(it.p)) want.add(it.id);
+    const inView = items.filter((it) => filterOk(it) && b.contains(it.p));
+    for (const it of cfg.labelCollide ? pickLabels(inView) : inView) {
+      want.add(it.id);
       if (want.size >= MAX_LABELS) break;
     }
   }
@@ -166,6 +169,35 @@ function updateLabels() {
     el.classList.toggle("visited", st.isVisited(id));
     labels.set(id, new maplibregl.Marker({ element: el, anchor: "left", offset: [8, 0] }).setLngLat(it.p).addTo(map));
   }
+}
+
+let measureCtx;
+/** 名前の札の幅（px）。.spot-label の文字の大きさ（11px）と余白に合わせる */
+function labelWidth(text) {
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  measureCtx.font = "11px sans-serif";
+  return measureCtx.measureText(text).width + 10;
+}
+
+/**
+ * 名前の札が重ならない地点だけを選ぶ（優先する地点から順に、空いている所に置く）。
+ * 札は点の右（offset 8px）に、高さ約 16px で出る。点そのものとも重ならないようにする。
+ */
+function pickLabels(cands) {
+  const prio = cfg.labelPriority || (() => 0);
+  const sorted = cands.map((it) => ({ it, pt: map.project(it.p) }))
+    .sort((a, b) => prio(a.it) - prio(b.it) || a.pt.y - b.pt.y);
+  const boxes = [];
+  const hit = (r) => boxes.some((o) => r.x1 < o.x2 && o.x1 < r.x2 && r.y1 < o.y2 && o.y1 < r.y2);
+  const out = [];
+  for (const { it, pt } of sorted) {
+    const r = { x1: pt.x + 6, x2: pt.x + 10 + labelWidth(it.n), y1: pt.y - 9, y2: pt.y + 9 };
+    if (hit(r)) continue;
+    boxes.push(r, { x1: pt.x - 5, x2: pt.x + 5, y1: pt.y - 5, y2: pt.y + 5 });
+    out.push(it);
+    if (out.length >= MAX_LABELS) break;
+  }
+  return out;
 }
 
 /** 絞り込みを地図に反映する */

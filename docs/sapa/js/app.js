@@ -33,14 +33,18 @@ startSpotMap({
   })),
   sourceHtml: (data) =>
     `SA・PAの名前と位置：${esc(data.source)}（${esc(data.built)}取得）。` +
-    `高速道路の近くにあるものだけを選ぶのに、${esc(data.lines)}を使いました。` +
+    `高速道路の近くにあるものを選ぶのに、${esc(data.lines)}を使いました。` +
     "上り・下りなどで分かれている施設は、まとめて1か所にしています。" +
-    "首都高・阪神高速などの都市高速や、無料の自動車専用道路のPAも含みます。" +
-    "OpenStreetMap に名前が入っていない施設は載っていません。背景地図：地理院タイル。",
+    "首都高・阪神高速などの都市高速、無料の自動車専用道路、京葉道路・第二神明などの有料道路のSA・PAも含みます。" +
+    "OpenStreetMap にもウィキデータにも名前が入っていない施設は載っていません。" +
+    "地図を引いた状態では、名前が重なる所は SA を優先して出し、ほかは拡大すると出ます。背景地図：地理院タイル。",
   attribution: 'SA・PAの位置：<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>',
   unit: "か所",
   exportName: "sapa-map",
-  labelZoom: 9,
+  labelZoom: 6,
+  // 引いた地図では名前が重なるので、重ならない分だけ出す（SA を先に）
+  labelCollide: true,
+  labelPriority: (s) => (s.k === "SA" ? 0 : 1),
   filters: [
     { label: "すべて" },
     { label: "SA", test: (s) => s.k === "SA", expr: ["==", ["get", "k"], "SA"] },

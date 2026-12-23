@@ -120,6 +120,27 @@ def test_group_far_only_when_every_part_is_far():
     assert out == {"京田辺PA": False, "海ほたるPA": True}
 
 
+def _wd(q, label, x, y, w=None):
+    return {"q": q, "label": label, "p": (x, y), "w": w}
+
+
+def test_wikidata_extra_adds_only_missing_sa_pa():
+    spots = [
+        {"n": "船川原PA", "k": "PA", "p": (141.703, 39.028)},
+        {"n": "朝来SA", "k": "SA", "p": (134.794, 35.212)},
+    ]
+    items = [
+        _wd("Q1", "船河原パーキングエリア", 141.7035, 39.0283),        # 表記ゆれで近くに同じ PA がある
+        _wd("Q2", "道の駅フレッシュあさご", 134.794, 35.212),          # SA・PA と読めない
+        _wd("Q3", "天龍峡パーキングエリア", 137.81, 35.437, w="天龍峡パーキングエリア"),
+        _wd("Q4", "朝来パーキングエリア", 134.7945, 35.2125),           # 近くでも SA と PA は別
+        _wd("Q5", "天龍峡パーキングエリア (上り)", 137.811, 35.4372),    # 足したばかりのものとも比べる
+    ]
+    out = bs.wikidata_extra(spots, items)
+    assert [(s["n"], s["k"], s["wd"]) for s in out] == [("天龍峡PA", "PA", "Q3"), ("朝来PA", "PA", "Q4")]
+    assert out[0]["w"] == "天龍峡パーキングエリア" and out[0]["far"] is False
+
+
 # ---------------------------------------------------------------- 生成したデータ
 
 @pytest.fixture(scope="module")

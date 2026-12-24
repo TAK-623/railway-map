@@ -48,7 +48,7 @@ const unit = () => cfg.unit || "";
  * @param {number} [c.labelZoom]  名前を出し始めるズーム
  * @param {boolean} [c.labelCollide]  true なら、名前の枠が重なる地点は名前を出さない（引いた地図向け）
  * @param {(it: object) => number} [c.labelPriority]  labelCollide のとき、名前を先に出す順（小さいほど先）
- * @param {Array<{label, test?, expr?}>} [c.filters] 一覧と地図の絞り込み（expr は地図の filter 式）
+ * @param {Array<{label, test?, expr?, group?}>} [c.filters] 一覧と地図の絞り込み（expr は地図の filter 式、group(key) は一覧に出す最上位のまとまり）
  * @param {(it) => object} [c.featureProps]  地図の地点に持たせる属性（paint で使う）
  * @param {(visited) => object} [c.paint]    地点の circle の paint（visited は訪問済みかの式）
  * @param {(items) => string} c.summary      上の行（行った数など）の HTML
@@ -63,6 +63,12 @@ const unit = () => cfg.unit || "";
  * @param {string} [c.prefNote]               達成率の都道府県ごとの下の注意書き
  * @param {(it) => number|null} [c.numberOf]  検索で番号の完全一致を最優先にするときの番号
  * @param {(it) => string} [c.searchHint]     検索結果の名前の後ろの小さな文字（省くと所在地）
+ * @param {(it) => string} [c.searchText]     検索で所在地と同じように探す言葉（旧街道の街道名など）
+ * @param {string} [c.groupStatsTitle]        達成率のまとまりごとの見出し（省くと「地方ごと」）
+ * @param {boolean} [c.statChildren]          達成率で、まとまりの中のまとまり（children）の棒も出す
+ * @param {(map) => void} [c.onMapLoad]       地図の読み込み後、地点の層を足す前に呼ぶ（線を地点の下に描くため）
+ * @param {(e, map) => void} [c.onMapClickEmpty]  地点のない所をタップしたときに呼ぶ
+ * @param {(key: string, open: boolean) => void} [c.onGroupToggle]  一覧のまとまりを開いた・閉じたときに呼ぶ
  */
 export async function startSpotMap(c) {
   cfg = c;
@@ -107,6 +113,7 @@ function initMap() {
   }));
 
   map.on("load", () => {
+    cfg.onMapLoad?.(map);
     map.addSource("spots", { type: "geojson", data: { type: "FeatureCollection", features } });
     const v = ["boolean", ["feature-state", "v"], false];
     map.addLayer({
@@ -217,6 +224,7 @@ function onMapClick(e) {
       .sort((a, b) => dist2(map.project(a.p), e.point) - dist2(map.project(b.p), e.point))[0];
     return showPopup(near.id);
   }
+  cfg.onMapClickEmpty?.(e, map);
   // 何もない所のタップでは動かさない（拡大はダブルタップかピンチ。タップで寄ると誤操作が多いため）
 }
 
@@ -381,6 +389,7 @@ function spotRow(it) {
 /** 一覧のまとまり（開いているときだけ中身を作る。道の駅は千件を超えるため） */
 function groupHtml(g, open, level) {
   const xs = g.items.filter(filterOk);
+  if (!xs.length) return ""; // 絞り込みで1件もないまとまりは出さない
   const isOpen = open.has(g.key);
   let body = "";
   if (isOpen) {
@@ -401,7 +410,9 @@ function groupHtml(g, open, level) {
 const openKeys = new Set();
 
 function renderList() {
-  $("#spot-list").innerHTML = groups.map((g) => groupHtml(g, openKeys, 1)).join("");
+  const f = cfg.filters?.[filterIdx];
+  const top = f?.group ? groups.filter((g) => f.group(g.key)) : groups;
+  $("#spot-list").innerHTML = top.map((g) => groupHtml(g, openKeys, 1)).join("");
 }
 
 function initListEvents() {
@@ -413,6 +424,7 @@ function initListEvents() {
     if (d.open === openKeys.has(d.dataset.k)) return;
     if (d.open) openKeys.add(d.dataset.k); else openKeys.delete(d.dataset.k);
     renderList();
+    cfg.onGroupToggle?.(d.dataset.k, d.open);
   }, true);
   el.addEventListener("change", (ev) => {
     const ck = ev.target.closest("[data-ck]");
@@ -468,8 +480,13 @@ function renderStats() {
   const sub = (xs) => (cfg.statSub ? cfg.statSub(xs) : "");
   const out = [`<h3>全体</h3>`, bar("合計", visitedCount(items), items.length), ...(cfg.extraStats ? cfg.extraStats(bar, visitedCount, items) : [])];
 
-  out.push(`<h3>地方ごと</h3>`);
-  for (const g of groups) out.push(bar(g.label, visitedCount(g.items), g.items.length, sub(g.items)));
+  out.push(`<h3>${esc(cfg.groupStatsTitle || "地方ごと")}</h3>`);
+  for (const g of groups) {
+    out.push(bar(g.label, visitedCount(g.items), g.items.length, sub(g.items)));
+    if (cfg.statChildren && g.children) {
+      for (const ch of g.children) out.push(`<div class="stat-child">${bar(ch.label, visitedCount(ch.items), ch.items.length, sub(ch.items))}</div>`);
+    }
+  }
 
   out.push(`<h3 class="row" style="justify-content:space-between">都道府県ごと
     <span class="seg-switch small-switch"><button data-psort="code" class="${prefSort === "code" ? "on" : ""}">北から</button><button data-psort="pct" class="${prefSort === "pct" ? "on" : ""}">達成率順</button></span></h3>`);
@@ -526,7 +543,7 @@ function findSpots(text, limit = 30) {
   for (const it of items) {
     const n = normName(it.n);
     const y = normName(it.y || "");
-    const loc = normName(`${PREFS[it.pf]}${cfg.place(it)}`);
+    const loc = normName(`${PREFS[it.pf]}${cfg.place(it)}${cfg.searchText ? cfg.searchText(it) : ""}`);
     let rank = -1;
     if (cfg.numberOf && /^\d+$/.test(q) && +q === cfg.numberOf(it)) rank = 0;
     else if (n === q) rank = 0;

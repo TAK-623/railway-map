@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>旧街道マップ</title>
+<meta name="theme-color" content="#1f6feb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="旧街道">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="../css/style.css?v=__V__">
+<link rel="stylesheet" href="../css/spot.css?v=__V__">
+<link rel="stylesheet" href="css/kaido.css?v=__V__">
+</head>
+<body>
+<div id="map"></div>
+<div id="sel-chip" hidden><i></i><span></span><button type="button" aria-label="選ぶのをやめる">×</button></div>
+
+<div id="loading">データを読み込み中…</div>
+
+<section id="panel" class="collapsed">
+  <div id="panel-handle" aria-label="パネルを開閉"><span></span></div>
+  <div id="summary"></div>
+  <div id="searchbox">
+    <input type="search" id="search" placeholder="宿場・街道・市町村で探す（例：妻籠、中山道）" enterkeyhint="search">
+    <div id="search-results"></div>
+  </div>
+  <nav id="tabs">
+    <button data-tab="list" class="active">一覧</button>
+    <button data-tab="log">記録</button>
+    <button data-tab="stats">達成率</button>
+    <button data-tab="settings">設定</button>
+  </nav>
+  <div id="tab-body">
+    <div class="tab" id="tab-list">
+      <div class="seg-switch" id="filter-switch"></div>
+      <label class="check"><input type="checkbox" id="only-todo"> まだ行っていない宿場だけ表示</label>
+      <div id="spot-list"></div>
+      <p class="hint">街道を開くと、地図でその街道の道筋が太く表示されます（地図の線をタップしても選べます）。チェックを入れると「行った」になります。2つの街道が通る宿場（幸手宿・草津宿など）は、どちらで付けても同じ記録です。行った日・メモ・写真は、宿場の名前をタップして地図のふきだしから入れられます。</p>
+    </div>
+
+    <div class="tab hidden" id="tab-log"></div>
+
+    <div class="tab hidden" id="tab-stats"></div>
+
+    <div class="tab hidden" id="tab-settings">
+      <h3>端末間の同期（GitHub）</h3>
+      <p class="hint">記録を自分のプライベートリポジトリの JSON ファイルに保存して、iPhone と PC で共有します。リポジトリとトークンは鉄道の乗りつぶしマップと共通です（同じブラウザなら、どちらかで設定すれば両方で使えます）。</p>
+      <label>リポジトリ（owner/name）<input id="sync-repo" placeholder="例：tak-623/railway-map-data" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <label>ファイルパス（旧街道の記録）<input id="sync-path" placeholder="例：kaido.json" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <label>アクセストークン（fine-grained）<input id="sync-token" type="password" autocomplete="off"></label>
+      <div class="row">
+        <button id="sync-save" class="primary">保存して同期</button>
+        <button id="sync-now">今すぐ同期</button>
+      </div>
+      <p id="sync-status" class="hint"></p>
+
+      <h3>バックアップ</h3>
+      <div class="row">
+        <button id="export">JSON を書き出す</button>
+        <label class="button">JSON を読み込む<input type="file" id="import" accept="application/json" hidden></label>
+      </div>
+
+      <h3>ほかのマップ</h3>
+      <p><a href="../">鉄道の乗りつぶしマップ</a><br><a href="../castles/">日本100名城・続日本100名城マップ</a><br><a href="../michinoeki/">道の駅マップ</a><br><a href="../sapa/">SA・PAマップ</a><br><a href="../kokudo/">国道マップ</a></p>
+
+      <h3>データについて</h3>
+      <p class="hint" id="data-source"></p>
+    </div>
+  </div>
+</section>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script type="module" src="js/app.js?v=__V__"></script>
+</body>
+</html>

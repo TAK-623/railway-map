@@ -45,7 +45,8 @@ export function createBaseMap({ container = "map", attribution = "" } = {}) {
 
 /** fitBounds の余白（スマホは下のパネル、PC は左のパネルの分をあける） */
 export function fitPadding() {
-  return window.innerWidth <= 760
-    ? { top: 40, bottom: window.innerHeight * 0.58, left: 30, right: 30 }
-    : { top: 40, bottom: 40, left: 440, right: 60 };
+  if (window.innerWidth > 760) return { top: 40, bottom: 40, left: 440, right: 60 };
+  // スマホ：たたんだパネル（168px）なら、その上だけを使う。開いているときは画面の下 58% を空ける
+  const collapsed = document.getElementById("panel")?.classList.contains("collapsed");
+  return { top: 40, bottom: collapsed ? 190 : window.innerHeight * 0.58, left: 30, right: 30 };
 }

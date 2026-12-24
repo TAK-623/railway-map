@@ -35,6 +35,7 @@ details.op.lv2 > summary { padding: 7px 2px; font-size: 14px; }
 /* 達成率 */
 .pref { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .stat .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.stat-child { margin-left: 14px; }
 
 /* 地図の名前 */
 .spot-label {

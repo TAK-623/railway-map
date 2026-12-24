@@ -1,7 +1,8 @@
 """旧街道マップのデータ（docs/kaido/data/kaido.json）を作る。
 
 1. 街道ごとの宿場の並びを、日本語版ウィキペディアのテンプレート（Template:東海道 など）と、
-   記事の「宿場」の節から読む
+   記事の「宿場」の節（箇条書き・表・地名の並び）から読む。記事の並びが読み取りにくい街道（佐屋路）は、
+   記事に載っている宿場を ROADS に並べる
 2. 宿場の位置を、ウィキペディアの記事の座標 → ウィキデータ → 国土地理院の住所検索 の順で決める
 3. 街道の道筋を、OpenStreetMap の旧街道のルートから、宿場と宿場の間ごとに探す。
    見つからない区間は宿場を直線で結び、推定の線（点線）にする
@@ -40,6 +41,10 @@ GSI_SEARCH = "https://msearch.gsi.go.jp/address-search/AddressSearch?q={q}"
 # 街道の一覧。src は宿場の並びの読み先：
 #   ("tpl", テンプレート名, 欄) … ナビゲーション用テンプレートの listN
 #   ("sec", 記事名, 節の見出し) … 記事の節の箇条書き（「（群馬県高崎市）」のような所在地付き）
+#   ("table", 記事名, 節の見出し) … 記事の節の表（行の見出しが宿場、最初の欄が所在地）
+#   ("places", 記事名, 節の見出し, 起点, 終点) … 記事の節の地名の箇条書き（「宿」の付かない地名）
+#   ("list", 記事名, 項目) … 記事の宿場を並べたもの（記事にリンクがあるかを確かめる）
+# g は 1 が五街道、0 が脇往還（西日本の街道も、一覧ではここに入れる）
 ROADS = [
     {"id": "tokaido", "n": "東海道", "g": 1, "w": "東海道", "src": ("tpl", "Template:東海道", "list1")},
     {"id": "nakasendo", "n": "中山道", "g": 1, "w": "中山道", "src": ("tpl", "Template:中山道", "list1")},
@@ -53,9 +58,22 @@ ROADS = [
     {"id": "mibu", "n": "壬生通り", "g": 0, "w": "壬生通り", "src": ("sec", "壬生通り", "宿")},
     {"id": "hokkoku", "n": "北国街道", "g": 0, "w": "北国街道 (信越)", "src": ("sec", "北国街道 (信越)", "宿駅")},
     {"id": "minoji", "n": "美濃路", "g": 0, "w": "美濃路", "src": ("tpl", "Template:美濃路", "list1")},
+    {"id": "saya", "n": "佐屋路", "g": 0, "w": "佐屋街道", "src": ("list", "佐屋街道", [
+        {"kind": "way", "title": "宮宿", "label": "宮宿", "hint": "愛知県"},
+        {"kind": "shuku", "title": "岩塚宿", "label": "岩塚宿", "hint": "愛知県名古屋市中村区", "yomi": None},
+        {"kind": "shuku", "title": "万場宿", "label": "万場宿", "hint": "愛知県名古屋市中川区", "yomi": None},
+        {"kind": "shuku", "title": "神守宿", "label": "神守宿", "hint": "愛知県津島市", "yomi": None},
+        {"kind": "shuku", "title": "佐屋宿", "label": "佐屋宿", "hint": "愛知県愛西市", "yomi": None},
+        {"kind": "way", "title": "桑名宿", "label": "桑名宿", "hint": "三重県"},  # 佐屋から川船で桑名へ
+    ])},
     {"id": "honzaka", "n": "本坂通（姫街道）", "g": 0, "w": "本坂通", "src": ("tpl", "Template:本坂通", "list1")},
     {"id": "kyokaido", "n": "京街道", "g": 0, "w": "京街道 (大坂街道)", "src": ("tpl", "Template:東海道", "list3")},
     {"id": "nagasaki", "n": "長崎街道", "g": 0, "w": "長崎街道", "src": ("sec", "長崎街道", "宿場")},
+    {"id": "saigoku", "n": "西国街道（山陽道）", "g": 0, "w": "西国街道", "src": ("table", "西国街道", "宿場一覧")},
+    {"id": "izumo", "n": "出雲街道", "g": 0, "w": "出雲街道", "src": ("sec", "出雲街道", "宿場")},
+    {"id": "inaba", "n": "因幡街道", "g": 0, "w": "因幡街道", "src": ("sec", "因幡街道", "宿場")},
+    {"id": "satsuma", "n": "薩摩街道（出水筋）", "g": 0, "w": "薩摩街道", "src": ("sec", "薩摩街道", "宿場")},
+    {"id": "karatsu", "n": "唐津街道", "g": 0, "w": "唐津街道", "src": ("places", "唐津街道", "宿場", "小倉", "唐津")},
 ]
 
 # 道筋に使う OpenStreetMap の旧街道のルート（relation）。どの街道の区間にも使う（重なる区間があるため）。
@@ -73,6 +91,9 @@ OSM_RELATIONS = [
     6545331,  # 旧姫街道
     4516769, 4544900,  # 京街道
     16189217,  # 長崎街道
+    7037302, 18640528,  # 西国街道・山陽道（どちらも一部の区間だけ）
+    8755127,  # 出雲街道
+    6531503,  # 佐屋街道
 ]
 
 # 住所で位置を決める宿場・起点（記事の座標より先に使う）。記事に座標がない・記事の座標が違う・
@@ -101,6 +122,23 @@ ADDRESS_FIX: dict[str, str] = {
     "矢代宿": "長野県千曲市屋代",            # 今の表記は屋代
     "坂木宿": "長野県坂城町坂城",            # 今の表記は坂城
     "上原宿": "新潟県妙高市関川",            # 関川宿との合宿。住所検索に妙高市の上原がない
+    "京都東寺口": "京都府京都市南区九条町",  # 西国街道の起点（東寺の前）
+    "下関": "山口県下関市阿弥陀寺町",        # 西国街道の終点（赤間関の本陣のあたり）
+    "鳥取": "鳥取県鳥取市東町",              # 因幡街道の終点（鳥取城下）
+    "松江": "島根県松江市殿町",              # 出雲街道の終点（松江城下）
+    "鹿児島城": "鹿児島県鹿児島市城山町",    # 薩摩街道の終点
+    "小倉": "福岡県北九州市小倉北区室町",    # 唐津街道の起点（常盤橋の西のたもと）
+    "唐津": "佐賀県唐津市本町",              # 唐津街道の終点（唐津城下）
+    "今宿": "福岡県福岡市西区今宿",          # 名前の「宿」を取ると「今」になってしまう
+    "那珂宿": "福岡県福岡市中央区天神",      # 唐津街道。記事は中央区（福岡城下）。住所検索だと博多区の那珂になる
+    "府中宿": "福岡県久留米市御井町",        # 薩摩街道（高良大社の下）。ほかの府中宿は記事名が「府中宿 (東海道)」など
+    "味取新町宿": "熊本県熊本市北区植木町味取",  # 住所検索に「味取新町」がなく、熊本市の中心になってしまう
+    "熊本宿": "熊本県熊本市中央区新町",      # 熊本城下の新町（同上）
+}
+
+# 記事の名前を、宿場の名前として直すもの（西国街道の表の「兵庫津」は兵庫宿）
+NAME_FIX: dict[str, str] = {
+    "兵庫津": "兵庫宿",
 }
 
 NEAR_KM = 35          # 記事のない宿場を住所検索で探すとき、前後の宿場からこれより遠い地名は使わない
@@ -184,11 +222,13 @@ def parse_template_items(text: str) -> list[dict]:
 
 
 def section_text(wikitext: str, heading: str) -> str:
-    """記事の「== 見出し ==」の節の本文。"""
-    m = re.search(r"^==\s*" + re.escape(heading) + r"\s*==\s*$(.*?)(?=^==[^=]|\Z)", wikitext, re.S | re.M)
+    """記事の「== 見出し ==」の節の本文（「=== 見出し ===」でもよい。次の同じか上の見出しまで）。"""
+    m = re.search(r"^(==+)\s*" + re.escape(heading) + r"\s*\1\s*$", wikitext, re.M)
     if not m:
         raise ValueError(f"節「{heading}」がありません")
-    return m.group(1)
+    level = len(m.group(1))
+    end = re.compile(r"^={2,%d}[^=]" % level, re.M).search(wikitext, m.end())
+    return wikitext[m.end():end.start() if end else len(wikitext)]
 
 
 def parse_section_items(text: str) -> list[dict]:
@@ -251,6 +291,97 @@ def parse_section_items(text: str) -> list[dict]:
             del it["castle"]
             out.append(it)
             started = True
+    return out
+
+
+def _strip_refs(s: str) -> str:
+    """脚注（<ref>…</ref>・<ref … />）を取る。"""
+    return re.sub(r"<ref[^>]*/>|<ref[^>]*>.*?</ref>", "", s).strip()
+
+
+def _flat(s: str) -> str:
+    """リンクを表示の文字にし、太字の印を取る。"""
+    return LINK_RE.sub(lambda m: m.group(2) or m.group(1), s).replace("'''", "").strip()
+
+
+def _with_shuku(name: str) -> str:
+    """「山崎」→「山崎宿」（もう「宿」で終わっていればそのまま）。"""
+    name = NAME_FIX.get(name, name)
+    return name if name.endswith("宿") else name + "宿"
+
+
+def parse_table_items(text: str) -> list[dict]:
+    """記事の節の表（西国街道の「宿場一覧」）を読む。
+
+    行の見出し（! [[山崎宿|山崎]]）が宿場、最初の欄（| 大阪府[[高槻市]]）が所在地。見出しに「（起点）」
+    「（終点）」があれば起点・終点にする。名前に「宿」がなければ足す。リンク先が「◯◯宿」の記事のときだけ使う
+    （[[有年村|有年]] のような村の記事は使わない）。所在地に都道府県がなければ前の行のものを使う。
+    """
+    out: list[dict] = []
+    pref = ""
+    for row in re.split(r"^\|-.*$", text, flags=re.M):
+        heads: list[str] = []
+        cells: list[str] = []
+        for line in row.splitlines():
+            line = line.strip()
+            if line.startswith("!"):
+                heads += [c.strip() for c in line[1:].split("!!")]
+            elif line.startswith("|") and not line.startswith(("|}", "|+")):
+                cells += [c.strip() for c in line[1:].split("||")]
+        if not heads or not cells:
+            continue  # 表の見出しの行
+        raw = _strip_refs(heads[0])
+        hint = PAREN_RE.sub("", _flat(re.split(r"<br\s*/?>", _strip_refs(cells[0]))[0]))
+        pm = PREF_RE.match(hint)
+        if pm:
+            pref = pm.group(0)
+        elif hint or pref:
+            hint = pref + hint
+        flat = _flat(raw)
+        name = PAREN_RE.sub("", flat).strip()
+        links = LINK_RE.findall(raw)
+        if re.search(r"（(起点|終点)）", flat):
+            out.append({"kind": "way", "title": links[0][0] if links else None, "label": name, "hint": pref})
+            continue
+        title = links[0][0] if links and links[0][0].endswith("宿") else None
+        out.append({"kind": "shuku", "title": title, "label": _with_shuku(name), "hint": hint, "yomi": None})
+    return out
+
+
+def parse_place_items(text: str, start: str, end: str) -> list[dict]:
+    """記事の節の地名の箇条書き（*[[芦屋]]:筑前国遠賀郡（福岡県遠賀郡[[芦屋町]]））を読む。
+
+    start の行より前と end の行より後は読まない。start・end は起点・終点、その間が宿場（名前に「宿」を足す）。
+    リンク先は地名の記事（曖昧さ回避のページのこともある）なので使わず、所在地から探す。
+    """
+    out: list[dict] = []
+    on = False
+    pref = ""
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("*"):
+            continue
+        flat = _flat(line.lstrip("* "))
+        name = re.split(r"[:：（(]| - ", flat)[0].strip()
+        hint = ""
+        for hm in re.finditer(r"（([^（）]*)）", flat):
+            if PREF_RE.search(hm.group(1)):
+                hint = hm.group(1)
+        pm = PREF_RE.match(hint)
+        if pm:
+            pref = pm.group(0)
+        if name == start:
+            on = True
+        if not on:
+            continue
+        if name in (start, end):
+            out.append({"kind": "way", "title": None, "label": name, "hint": hint or pref})
+            if name == end:
+                break
+            continue
+        out.append({"kind": "shuku", "title": None, "label": _with_shuku(name), "hint": hint, "yomi": None})
+    if not on or out[-1]["label"] != end:
+        raise ValueError(f"地名の並びに起点「{start}」・終点「{end}」がありません")
     return out
 
 
@@ -326,11 +457,20 @@ def read_roads(cache: Cache) -> dict[str, list[dict]]:
     texts = {p["title"]: p["revisions"][0]["slots"]["main"]["content"] for p in d["query"]["pages"]}
     out = {}
     for r in ROADS:
-        kind, page, field = r["src"]
+        kind, page, field = r["src"][:3]
         if kind == "tpl":
             items = parse_template_items(template_list(texts[page], field))
-        else:
+        elif kind == "sec":
             items = parse_section_items(section_text(texts[page], field))
+        elif kind == "table":
+            items = parse_table_items(section_text(texts[page], field))
+        elif kind == "places":
+            items = parse_place_items(section_text(texts[page], field), r["src"][3], r["src"][4])
+        else:
+            items = [dict(it) for it in field]
+            for it in items:
+                if it["title"] and f"[[{it['title']}" not in texts[page]:
+                    raise ValueError(f"{page} の記事に {it['title']} がありません")
         out[r["id"]] = merge_repeats(items)
     return out
 
@@ -435,6 +575,13 @@ class Spots:
                 return s
             city = re.sub(r"^.*郡", "", s.get("city", ""))
             if hint and city and PREFS[s["pf"]] in hint and city in hint:
+                return s
+        return None
+
+    def named(self, label: str, pf: int | None) -> dict | None:
+        """起点・終点の名前（「姫路」）と同じ名前の宿場（「姫路宿」）を、同じ都道府県から探す。"""
+        for s in self.by_name.get(label, []) + self.by_name.get(label + "宿", []):
+            if pf is None or s["pf"] == pf:
                 return s
         return None
 
@@ -717,7 +864,7 @@ def build(refresh: bool = False) -> tuple[dict, list[str]]:
                     notes.append(f"{r['n']}：「{it['label']}」がどの宿場か分からないので使いません")
                 continue
             if it["kind"] == "way":
-                hit = spots.find(it.get("title"), "") if it.get("title") else None
+                hit = spots.find(it.get("title"), "") if it.get("title") else spots.named(it["label"], hint_pref(it))
                 if not hit and it.get("title") and "宿" in it["title"]:
                     notes.append(f"{r['n']}：{it['title']} は他の街道の宿場として先に読む必要があります")
                 p = hit["p"] if hit else locate(it)[0]

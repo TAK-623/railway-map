@@ -145,6 +145,89 @@ def test_section_text_and_missing_heading():
         bk.section_text(wt, "宿駅")
 
 
+def test_section_text_level3_heading_ends_at_same_or_upper_level():
+    wt = "== 経路 ==\n=== 宿場 ===\n# [[a宿]]（岡山県）\n==== 細目 ====\nx\n=== 智頭往来 ===\ny\n== 脚注 =="
+    body = bk.section_text(wt, "宿場")
+    assert "a宿" in body and "細目" in body and "智頭往来" not in body and "脚注" not in body
+
+
+# ---------------------------------------------------------------- 表・地名の並び
+
+SAIGOKU_TABLE = """
+{| class="wikitable"
+|-
+! 宿駅 !! 所在地（比定地） !! 特記事項
+|-
+! 京都[[東寺]]口（起点）<ref name="h">{{Cite web|和書|title=山陽道}}</ref>
+| [[京都府]][[京都市]][[南区 (京都市)|南区]] ||
+|-
+! [[山崎宿|山崎]]
+| 京都府[[乙訓郡]][[大山崎町]]<br>[[大阪府]][[三島郡 (大阪府)|三島郡]][[島本町]] ||
+|-
+! 郡山
+| 大阪府[[茨木市]] || [[郡山宿本陣]]が現存
+|-
+! [[兵庫津]]
+| 兵庫県[[神戸市]][[兵庫区]] || 本陣<ref>注</ref>
+|-
+! [[有年村|有年]]
+| [[赤穂市]] ||
+|-
+! 下関（終点）
+| 山口県[[下関市]] ||
+|}
+"""
+
+
+def test_table_items_rows_endpoints_hints_and_titles():
+    items = bk.parse_table_items(SAIGOKU_TABLE)
+    assert [it["kind"] for it in items] == ["way", "shuku", "shuku", "shuku", "shuku", "way"]
+    assert items[0]["label"] == "京都東寺口" and items[-1]["label"] == "下関"
+    yamazaki, koriyama, hyogo, une = items[1:5]
+    assert yamazaki == {"kind": "shuku", "title": "山崎宿", "label": "山崎宿", "hint": "京都府乙訓郡大山崎町", "yomi": None}
+    assert koriyama["title"] is None and koriyama["label"] == "郡山宿" and koriyama["hint"] == "大阪府茨木市"
+    assert hyogo["label"] == "兵庫宿" and hyogo["title"] is None  # 兵庫津は兵庫宿に直す
+    assert une["title"] is None and une["hint"] == "兵庫県赤穂市"  # 村の記事は使わず、都道府県は前の行から
+
+
+KARATSU_LIST = """
+カッコ内は現在の市区町村。
+*大里（内裏）
+*[[小倉市|小倉]]
+*若松
+*[[芦屋]]:筑前国遠賀郡（福岡県遠賀郡[[芦屋町]]）
+*[[今宿]]:筑前国[[志摩郡 (福岡県)|志摩郡]]（福岡県福岡市西区）
+*'''[[唐津]]''' - 1586年[[九州平定]]時には島津の攻撃を逃れた。
+* 伊万里
+"""
+
+
+def test_place_items_between_start_and_end():
+    items = bk.parse_place_items(KARATSU_LIST, "小倉", "唐津")
+    assert [(it["kind"], it["label"]) for it in items] == [
+        ("way", "小倉"), ("shuku", "若松宿"), ("shuku", "芦屋宿"), ("shuku", "今宿"), ("way", "唐津")]
+    assert all(it["title"] is None for it in items)
+    assert items[1]["hint"] == "" and items[2]["hint"] == "福岡県遠賀郡芦屋町"
+    assert items[-1]["hint"] == "福岡県"  # 終点は前の行の都道府県
+
+
+def test_place_items_missing_endpoint_raises():
+    with pytest.raises(ValueError):
+        bk.parse_place_items(KARATSU_LIST, "小倉", "平戸")
+    with pytest.raises(ValueError):
+        bk.parse_place_items(KARATSU_LIST, "門司", "唐津")
+
+
+def test_spots_named_matches_endpoint_in_same_prefecture():
+    sp = bk.Spots()
+    himeji = sp.add({"n": "姫路宿", "pf": 28, "p": [134.69, 34.83], "city": "姫路市"})
+    sp.add({"n": "山家宿", "pf": 40, "p": [130.57, 33.5], "city": "筑紫野市"})
+    assert sp.named("姫路", 28) is himeji
+    assert sp.named("姫路", 33) is None
+    assert sp.named("姫路", None) is himeji
+    assert sp.named("鳥取", 31) is None
+
+
 @pytest.mark.parametrize("label, hint, want", [
     ("楡木宿", "栃木県鹿沼市", "栃木県鹿沼市楡木"),
     ("黒崎宿", "福岡県北九州市八幡西区黒崎", "福岡県北九州市八幡西区黒崎"),
@@ -277,6 +360,16 @@ def test_generated_well_known_counts(data):
     assert n["nakasendo"] == 69
     assert n["nikko"] == 21
     assert data["roads"][0]["from"] == "日本橋" and data["roads"][0]["to"] == "三条大橋"
+    # 西日本の街道（Wikipedia の並びの数）
+    assert n["saigoku"] == 53
+    assert n["izumo"] == 20
+    assert n["inaba"] == 11
+    assert n["satsuma"] == 23
+    assert n["karatsu"] == 13
+    assert n["saya"] == 4
+    ends = {r["id"]: (r["from"], r["to"]) for r in data["roads"]}
+    assert ends["saigoku"] == ("京都東寺口", "下関")
+    assert ends["saya"] == ("宮宿", "桑名宿")
 
 
 def test_generated_shared_shuku_are_one_spot(data):
@@ -287,3 +380,5 @@ def test_generated_shared_shuku_are_one_spot(data):
     assert len(satte) == 1 and set(satte[0]["r"]) >= {"nikko", "oshu", "onari"}
     kusatsu = by_name["草津宿"]
     assert len(kusatsu) == 1 and set(kusatsu[0]["r"]) == {"tokaido", "nakasendo"}
+    shikisai = by_name["飾西宿"]  # 出雲街道と因幡街道は姫路から4宿が同じ
+    assert len(shikisai) == 1 and set(shikisai[0]["r"]) == {"izumo", "inaba"}

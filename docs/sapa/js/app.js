@@ -20,6 +20,7 @@ const where = (s) => `${PREFS[s.pf]} ${s.city || ""}`.trim();
 startSpotMap({
   store,
   dataUrl: "data/sapa.json?v=__V__",
+  triviaUrl: "data/trivia.json?v=__V__",
   // { id, n: 名前（例：海老名SA）, k: "SA"|"PA", pf: 都道府県コード, city, p: [経度, 緯度], r?: 路線名, w?: 記事名 }
   items: (data) => data.spots,
   // 地方 → 都道府県（北海道・沖縄は都道府県を挟まない）

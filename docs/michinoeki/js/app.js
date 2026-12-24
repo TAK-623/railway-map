@@ -22,6 +22,7 @@ const safeUrl = (u) => (/^https?:\/\//.test(u || "") ? u : "");
 startSpotMap({
   store,
   dataUrl: "data/stations.json?v=__V__",
+  triviaUrl: "data/trivia.json?v=__V__",
   // { id, n: 駅名, y?: 読み, pf: 都道府県コード, city, p: [経度, 緯度], k?: 登録回, ym?: 登録年月, u?: 紹介ページ, w?: 記事名, pa?: 位置がおおよそ }
   items: (data) => data.stations,
   // 地方 → 都道府県（北海道・沖縄は都道府県を挟まない）

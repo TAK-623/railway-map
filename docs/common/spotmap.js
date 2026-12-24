@@ -2,7 +2,8 @@
 // マップごとの違い（データの読み方・分け方・ふきだしの中身など）は startSpotMap に渡す設定で決める。
 import { photoStrip, bindPhotoBoxes } from "./photos.js?v=__V__";
 import { $, esc, pct, PREFS, normName, keyNav, toast } from "./ui.js?v=__V__";
-import { createBaseMap, fitPadding } from "./basemap.js?v=__V__";
+import { createBaseMap, fitPadding, fitPopupOnOpen } from "./basemap.js?v=__V__";
+import { loadTrivia, triviaIndex, renderTriviaTab, triviaLines } from "./trivia.js?v=__V__";
 
 const COLOR_VISITED = "#e4572e";
 const COLOR_SEL = "#1f6feb";
@@ -29,6 +30,15 @@ let popup;
 let filterIdx = 0; // cfg.filters の何番目で絞り込んでいるか
 const labels = new Map(); // id -> 地図に出している名前の Marker
 let prefSort = "code";
+let trivia = []; // 豆知識（common/trivia.js）
+let triviaBy = new Map(); // 💡を出す相手（地点の ID など）→ 豆知識
+
+/**
+ * その相手（地点の ID・街道の ID など）の豆知識。
+ * @param {string} key 相手
+ * @returns {object[]|undefined}
+ */
+export const triviaFor = (key) => triviaBy.get(String(key));
 
 const filterOk = (it) => !cfg.filters || !cfg.filters[filterIdx].test || cfg.filters[filterIdx].test(it);
 const visitedCount = (xs) => xs.reduce((n, it) => n + (st.isVisited(it.id) ? 1 : 0), 0);
@@ -69,6 +79,9 @@ const unit = () => cfg.unit || "";
  * @param {(map) => void} [c.onMapLoad]       地図の読み込み後、地点の層を足す前に呼ぶ（線を地点の下に描くため）
  * @param {(e, map) => void} [c.onMapClickEmpty]  地点のない所をタップしたときに呼ぶ
  * @param {(key: string, open: boolean) => void} [c.onGroupToggle]  一覧のまとまりを開いた・閉じたときに呼ぶ
+ * @param {string} [c.triviaUrl]            豆知識（data/trivia.json）の URL。ページに #tab-trivia があれば「豆知識」タブに一覧を出す
+ * @param {(go: object, o: {fit: boolean}) => void} [c.onTriviaGo]  豆知識の「地図で見る」で、地点（go.s）・位置（go.p）のほかの行き先（旧街道の go.r など）を開く。
+ *   fit は、地点も位置もないので、その行き先の全体に地図を寄せてほしいとき true
  */
 export async function startSpotMap(c) {
   cfg = c;
@@ -79,6 +92,10 @@ export async function startSpotMap(c) {
   items = cfg.items(data);
   items.forEach((it, i) => { it._i = i; byId.set(it.id, it); });
   groups = cfg.groups(data, items);
+  if (cfg.triviaUrl) {
+    trivia = await loadTrivia(cfg.triviaUrl);
+    triviaBy = triviaIndex(trivia);
+  }
   $("#data-source").innerHTML = cfg.sourceHtml(data);
 
   initMap();
@@ -234,6 +251,8 @@ function openPopup(lngLat, html, bind) {
   if (popup) popup.remove();
   popup = new maplibregl.Popup({ maxWidth: "300px", focusAfterOpen: false }).setLngLat(lngLat).setHTML(html).addTo(map);
   bind(popup.getElement());
+  // 豆知識を開いてふきだしが伸びたときも、上が画面の外や名札の下に隠れないようにする
+  fitPopupOnOpen(map, popup);
 }
 
 function showPopup(id) {
@@ -243,6 +262,7 @@ function showPopup(id) {
   const html = `<div class="pop">
     <h4>${cfg.badge ? cfg.badge(it) : ""}${esc(it.n)}</h4>
     <div class="lines">${cfg.popupLines(it)}</div>
+    ${triviaLines(triviaBy.get(id), { fold: true })}
     <label class="check"><input type="checkbox" id="pv" ${v ? "checked" : ""}> 行った</label>
     <label>行った日<span class="date-row"><input type="date" id="pd" value="${esc(v?.d || "")}"><button class="small" type="button" id="ptoday">今日</button></span></label>
     <label>メモ<textarea id="pm" rows="2">${esc(v?.memo || "")}</textarea></label>
@@ -288,6 +308,24 @@ function goSpot(id) {
   map.once("moveend", () => showPopup(id));
 }
 
+/** 豆知識の「地図で見る」：地点が1つならそこへ寄ってふきだしを出し、複数なら全部が入るように寄せる */
+function goTrivia(it) {
+  const g = it.go || {};
+  const ids = [].concat(g.s ?? []).map(String).filter((id) => byId.has(id));
+  cfg.onTriviaGo?.(g, { fit: !ids.length && !g.p });
+  if (ids.length === 1) return goSpot(ids[0]);
+  if (!ids.length && !g.p) return;
+  popup?.remove(); // 前に開いていた地点のふきだしは、別の場所へ動くので閉じる
+  if (window.innerWidth <= 760) $("#panel").classList.add("collapsed");
+  if (g.p) {
+    map.flyTo({ center: g.p, zoom: g.z || 12 });
+    return;
+  }
+  const xs = ids.map((id) => byId.get(id).p);
+  const b = [Math.min(...xs.map((p) => p[0])), Math.min(...xs.map((p) => p[1])), Math.max(...xs.map((p) => p[0])), Math.max(...xs.map((p) => p[1]))];
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: fitPadding(), maxZoom: g.z || 12, duration: 600 });
+}
+
 // ---------------- パネル ----------------
 
 function initPanel() {
@@ -314,6 +352,8 @@ function initPanel() {
   $("#only-todo").onchange = renderList;
   initListEvents();
   bindGo($("#tab-log"));
+  const tv = document.getElementById("tab-trivia");
+  if (tv) renderTriviaTab(tv, trivia, goTrivia);
 
   // 設定
   const conf = st.getSyncConfig();

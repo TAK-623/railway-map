@@ -5,7 +5,8 @@ import {
 } from "./store.js?v=__V__";
 import { photoStrip, bindPhotoBoxes } from "../common/photos.js?v=__V__";
 import { $, esc, pct, PREFS, normName, keyNav, toast } from "../common/ui.js?v=__V__";
-import { createBaseMap } from "../common/basemap.js?v=__V__";
+import { createBaseMap, fitPopupOnOpen } from "../common/basemap.js?v=__V__";
+import { loadTrivia, triviaIndex, renderTriviaTab, triviaLines, showTriviaBanner } from "../common/trivia.js?v=__V__";
 
 const fmtKm = (k) => k.toLocaleString("ja-JP", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const OK_ORDER = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4 };
@@ -21,6 +22,8 @@ let riddenKmByLine = new Map();
 let prevRidden = new Set();
 let prevVisited = new Set();
 const stationIndex = new Map(); // group -> feature id
+let trivia = []; // 豆知識（data/trivia.json。go.r は路線の「事業者|路線名」、go.s は駅のグループ）
+let triviaBy = new Map(); // 路線の「事業者|路線名」・駅のグループ → 豆知識
 
 // ---------------- 起動 ----------------
 
@@ -29,6 +32,8 @@ async function main() {
     ["data/lines.json", "data/stations.json", "data/segments.geojson"].map((u) => fetch(`${u}?v=__V__`).then((r) => r.json())),
   );
   net = new Network(lines, stations);
+  trivia = await loadTrivia("data/trivia.json?v=__V__");
+  triviaBy = triviaIndex(trivia);
   for (const f of segs.features) segCoords.set(f.properties.id, f.geometry.coordinates);
   $("#data-source").innerHTML =
     `出典：「国土数値情報（鉄道データ・行政区域データ）」（国土交通省）${esc(lines.source)} を加工して作成。距離は線形から計算した概算で、営業キロとは一致しません。背景地図：地理院タイル。`;
@@ -36,6 +41,7 @@ async function main() {
   initMap(segs);
   initPanel();
   initSearch();
+  renderTriviaTab($("#tab-trivia"), trivia, goTrivia);
   onChange(refresh);
   syncState.onStatus = (s) => { $("#sync-status").textContent = s; };
   computeRidden();
@@ -212,6 +218,7 @@ function openPopup(lngLat, html, bind) {
   if (popup) popup.remove();
   popup = new maplibregl.Popup({ maxWidth: "300px", focusAfterOpen: false }).setLngLat(lngLat).setHTML(html).addTo(map);
   bind(popup.getElement());
+  fitPopupOnOpen(map, popup);
 }
 
 function lineLabel(l) {
@@ -226,6 +233,7 @@ function showStationPopup(g, lngLat) {
   const html = `<div class="pop">
     <h4>${esc(s.n)}</h4>
     <div class="lines">${lines.map((l) => esc(lineLabel(l))).join("<br>")}</div>
+    ${triviaLines(triviaBy.get(g), { fold: true })}
     <label class="check"><input type="checkbox" id="pv" ${visited ? "checked" : ""}> 訪問済み（乗り降りした）</label>
     <label>メモ<textarea id="pm" rows="2">${esc(visited ? v.memo : "")}</textarea></label>
     ${photoStrip("visits", g, visited ? v : null)}
@@ -263,6 +271,7 @@ function showSegmentPopup(segId, lngLat) {
   const html = `<div class="pop">
     <h4>${esc(line.name)}</h4>
     <div class="lines">${esc(line.op)}<br>${esc(an)} 〜 ${esc(bn)}</div>
+    ${triviaLines(triviaBy.get(line.key), { fold: true })}
     ${covering.length ? `<div class="lines">乗車済み：${covering.map(([id, r]) => `<div>${esc(rideLabel(r))} <button class="small danger" data-del="${id}">削除</button></div>`).join("")}</div>` : ""}
     <div class="row">
       ${a && b && a !== b && !covering.length ? `<button class="small" id="pr">${esc(an)}〜${esc(bn)}を乗車済みに</button>` : ""}
@@ -297,6 +306,7 @@ function selectLine(line) {
   previewRide(null);
   const chip = $("#sel-chip");
   chip?.classList.toggle("hidden", !line);
+  showTriviaBanner(line ? triviaBy.get(line.key) : null);
   if (!line) return;
   if (chip) $("span", chip).textContent = `${line.name}（${line.op}）`;
   const last = line.st.length - 1;
@@ -1124,6 +1134,21 @@ function initSearch() {
       };
     });
   };
+}
+
+/** 豆知識の「地図で見る」：路線（go.r）を強調し、駅（go.s）があればその駅へ、位置（go.p）があればそこへ寄る */
+function goTrivia(it) {
+  const g = it.go || {};
+  const line = g.r ? net.byKey.get(g.r) : null;
+  if (line && !g.s && !g.p) return fitLine(line);
+  if (line) selectLine(line);
+  else showTriviaBanner(null); // 選んでいる路線はそのまま（乗車登録の途中かもしれないため）。別の話なので札だけ消す
+  if (g.s && net.stations[g.s]) return goStation(g.s);
+  if (g.p) {
+    popup?.remove();
+    if (window.innerWidth <= 760) $("#panel").classList.add("collapsed");
+    map.flyTo({ center: g.p, zoom: g.z || 12 });
+  }
 }
 
 function goStation(g) {

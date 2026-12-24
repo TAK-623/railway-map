@@ -1,7 +1,8 @@
 // 旧街道マップ（画面の仕組みは common/spotmap.js、記録は common/spotstore.js）
 // 宿場は百名城・道の駅と同じく「行った」を記録する。街道は国道マップと同じく、選ぶと道筋を太く表示する。
 import { createSpotStore } from "../../common/spotstore.js?v=__V__";
-import { startSpotMap } from "../../common/spotmap.js?v=__V__";
+import { startSpotMap, triviaFor } from "../../common/spotmap.js?v=__V__";
+import { showTriviaBanner } from "../../common/trivia.js?v=__V__";
 import { $, esc, PREFS } from "../../common/ui.js?v=__V__";
 import { fitPadding } from "../../common/basemap.js?v=__V__";
 
@@ -140,9 +141,11 @@ function select(id, { fit = false, keepPanel = false } = {}) {
     $("span", chip).textContent = `${r.n}（${fromTo(r)}）`;
     chip.hidden = false;
     history.replaceState(null, "", `#${encodeURIComponent(id)}`);
+    showTriviaBanner(triviaFor(id));
     if (fit) fitRoad(id, keepPanel);
   } else {
     chip.hidden = true;
+    showTriviaBanner(null);
     history.replaceState(null, "", location.pathname + location.search);
   }
 }
@@ -175,6 +178,7 @@ const nth = (s, r) => r.s.indexOf(s.id) + 1;
 startSpotMap({
   store,
   dataUrl: "data/kaido.json?v=__V__",
+  triviaUrl: "data/trivia.json?v=__V__",
   // shuku: { id, n: 宿場名, y?: 読み, pf: 都道府県コード, city, p: [経度, 緯度], w?: 記事名, a?: 位置がおおよそ, r: [街道の ID] }
   // roads: { id, n: 街道名, g: 1 なら五街道, w: 記事名, from, to, s: [宿場の ID（並び順）], km, est, lines }
   items: (d) => {
@@ -230,6 +234,10 @@ startSpotMap({
   prefNote: "",
   onMapLoad: addRoadLayers,
   onMapClickEmpty,
+  // 豆知識の「地図で見る」で街道（go.r）を選ぶ
+  onTriviaGo: (g, { fit }) => {
+    if (g.r && roadById.has(g.r)) select(g.r, { fit });
+  },
   onGroupToggle: (key, open) => {
     if (open && roadById.has(key)) select(key, { fit: true, keepPanel: true });
   },

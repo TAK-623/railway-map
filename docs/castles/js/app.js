@@ -22,6 +22,7 @@ const count = (xs) => xs.filter((c) => store.isVisited(c.id)).length;
 startSpotMap({
   store,
   dataUrl: "data/castles.json?v=__V__",
+  triviaUrl: "data/trivia.json?v=__V__",
   // { no, n: 城名, y: 読み, s: 1|2, r: 地方, pf: 都道府県コード, pt?: 県境の城の都道府県, city, p: [経度, 緯度], w: 記事名 }
   items: (data) => data.castles.map((c) => ({ ...c, id: String(c.no) })),
   groups: (data, items) => {

@@ -1,6 +1,7 @@
 // 国道マップ：国道を選ぶと、その国道が通っている所を地図で強調する（走った記録は付けない）
 import { $, esc, PREFS, normName, keyNav } from "../../common/ui.js?v=__V__";
 import { createBaseMap, fitPadding } from "../../common/basemap.js?v=__V__";
+import { loadTrivia, triviaIndex, renderTriviaTab, triviaLines, showTriviaBanner } from "../../common/trivia.js?v=__V__";
 
 const COLOR_ALL = "#3d6fd1";
 const COLOR_SEL = "#e4572e";
@@ -21,6 +22,8 @@ const byN = new Map(); // 番号 -> 国道 { n, from?, to?, pf: [都道府県コ
 const bounds = new Map(); // 番号 -> [西, 南, 東, 北]
 const partners = new Map(); // 番号 -> 重複区間で一緒になる国道の番号の Set
 let selected = null;
+let trivia = []; // 豆知識（data/trivia.json）
+let triviaBy = new Map(); // 国道の番号（文字列） -> 豆知識
 let prefFilter = 0;
 const openGroups = new Set();
 
@@ -39,11 +42,14 @@ async function start() {
   data = await res.json();
   data.routes.forEach((r) => byN.set(r.n, r));
   const features = decodeLines(data);
+  trivia = await loadTrivia("data/trivia.json?v=__V__");
+  triviaBy = triviaIndex(trivia);
 
   initMap(features);
   initPanel();
   initSearch();
   renderAll();
+  renderTriviaTab($("#tab-trivia"), trivia, goTrivia);
   $("#loading").remove();
 
   const n = parseInt(location.hash.slice(1), 10);
@@ -188,12 +194,24 @@ function select(n, { fit = false } = {}) {
     chip.hidden = false;
     history.replaceState(null, "", `#${n}`);
     if (fit) fitRoute(n);
+    showTriviaBanner(triviaBy.get(String(n)));
   } else {
     chip.hidden = true;
+    showTriviaBanner(null);
     history.replaceState(null, "", location.pathname + location.search);
   }
   renderList();
   renderRoute();
+}
+
+/** 豆知識の「地図で見る」：その国道を選び、場所があればそこへ寄る（なければ国道の全体） */
+function goTrivia(it) {
+  const g = it.go || {};
+  if (g.r && byN.has(g.r)) select(g.r, { fit: !g.p });
+  if (g.p) {
+    if (window.innerWidth <= 760) $("#panel").classList.add("collapsed");
+    map.flyTo({ center: g.p, zoom: g.z || 14 });
+  }
 }
 
 function fitRoute(n) {
@@ -308,6 +326,7 @@ function renderRoute() {
   ].filter(Boolean).join("");
   el.innerHTML = `
     <h3><span class="shield big">${r.n}</span>${esc(routeName(r.n))}</h3>
+    ${triviaLines(triviaBy.get(String(r.n)))}
     <p class="kv">起点：${esc(r.from || "不明")}<br>終点：${esc(r.to || "不明")}</p>
     <h3>通る都道府県（${r.pf.length}）</h3>
     <div class="pf-chips">${pfs || '<span class="hint">不明</span>'}</div>

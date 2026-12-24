@@ -50,3 +50,32 @@ export function fitPadding() {
   const collapsed = document.getElementById("panel")?.classList.contains("collapsed");
   return { top: 40, bottom: collapsed ? 190 : window.innerHeight * 0.58, left: 30, right: 30 };
 }
+
+/**
+ * ふきだしの上の端が、地図の上（選んだ路線・街道の名札や豆知識の札があればその下）より上に出ていたら、地図を下へずらす。
+ * ふきだしを開いた直後と、ふきだしの中の豆知識を開いたときに呼ぶ。
+ * @param {maplibregl.Map} map 地図
+ * @param {maplibregl.Popup|null|undefined} popup ふきだし
+ */
+export function keepPopupInView(map, popup) {
+  const el = popup?.getElement();
+  if (!el?.isConnected) return;
+  let top = map.getContainer().getBoundingClientRect().top + 8;
+  for (const id of ["sel-chip", "tv-banner"]) {
+    const o = document.getElementById(id);
+    if (o && !o.hidden && !o.classList.contains("hidden")) top = Math.max(top, o.getBoundingClientRect().bottom + 6);
+  }
+  const over = top - el.getBoundingClientRect().top;
+  if (over > 0) map.panBy([0, -over], { duration: 300 });
+}
+
+/**
+ * ふきだしを開いたあと、はみ出さないように整える（中の豆知識を開いたときも）。
+ * @param {maplibregl.Map} map 地図
+ * @param {maplibregl.Popup} popup 開いたふきだし
+ */
+export function fitPopupOnOpen(map, popup) {
+  const el = popup.getElement();
+  el.querySelectorAll(".tv-lines details").forEach((d) => d.addEventListener("toggle", () => keepPopupInView(map, popup)));
+  requestAnimationFrame(() => keepPopupInView(map, popup));
+}

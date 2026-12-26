@@ -3,7 +3,7 @@
 全国の鉄道（JR・私鉄・地下鉄・路面電車など）の乗車区間と訪問駅を地図に記録する、自分用の Web アプリです。
 iPhone でも PC でも同じ画面で使えます（ホーム画面に追加するとアプリのように使えます）。
 
-同じサイトに、別のページとして **日本100名城・続日本100名城マップ**（`/castles/`、[下記](#日本100名城続日本100名城マップ)）、**道の駅マップ**（`/michinoeki/`、[下記](#道の駅マップ)）、**SA・PAマップ**（`/sapa/`、[下記](#sapaマップ)）、**国道マップ**（`/kokudo/`、[下記](#国道マップ)）、**旧街道マップ**（`/kaido/`、[下記](#旧街道マップ)）もあります。
+同じサイトに、別のページとして **日本100名城・続日本100名城マップ**（`/castles/`、[下記](#日本100名城続日本100名城マップ)）、**道の駅マップ**（`/michinoeki/`、[下記](#道の駅マップ)）、**SA・PAマップ**（`/sapa/`、[下記](#sapaマップ)）、**国道マップ**（`/kokudo/`、[下記](#国道マップ)）、**旧街道マップ**（`/kaido/`、[下記](#旧街道マップ)）、**日本地図あてゲーム**（`/quiz/`、[下記](#日本地図あてゲーム)）もあります。
 
 ## できること
 
@@ -64,6 +64,12 @@ docs/                    GitHub Pages で公開するサイト本体
     js/app.js            旧街道の設定（spotmap.js に渡す）と街道の線・強調
     css/kaido.css
     data/kaido.json      scripts/build_kaido.py が生成するデータ
+  quiz/                  日本地図あてゲーム
+    index.html
+    js/game.js           問題選び・距離・得点・共有の文（画面に触らない計算）
+    js/app.js            画面と地図
+    css/quiz.css
+    data/places.json     scripts/build_quiz.py が生成するデータ（駅・観光地・山・島）
 <各マップ>/data/trivia.json 豆知識（手で書く。鉄道は docs/data/trivia.json）
 scripts/build_data.py    国土数値情報から data/ を作る前処理（標準ライブラリのみ）
 scripts/buildlib.py      地点のマップのデータ作りの共通部品（取得と保存・読み・都道府県の判定）
@@ -72,6 +78,7 @@ scripts/build_michinoeki.py 国交省の一覧などから michinoeki/data/stati
 scripts/build_sapa.py    OpenStreetMap と国土数値情報から sapa/data/sapa.json を作る前処理（標準ライブラリのみ）
 scripts/build_kokudo.py  OpenStreetMap から kokudo/data/routes.json を作る前処理（標準ライブラリのみ）
 scripts/build_kaido.py   ウィキペディアと OpenStreetMap から kaido/data/kaido.json を作る前処理（標準ライブラリのみ）
+scripts/build_quiz.py    ウィキペディアと鉄道データから quiz/data/places.json を作る前処理（標準ライブラリのみ）
 scripts/castles_vault_sync.py 百名城の記録と Obsidian のノートの観光日をつなぐ（標準ライブラリのみ）
 tests/                   前処理のテスト（python -m pytest tests）
 ```
@@ -116,6 +123,31 @@ tests/                   前処理のテスト（python -m pytest tests）
 - `on` は💡を出す相手（`r`・`s` と同じ値の配列）。省くと `go` の `s`、`s` がなければ `r` に出す。`[]` なら💡を出さない
 - `checked` は出典で確かめた日。数字や「日本一」は、いつの時点の話かを本文に書く
 - `python -m pytest tests` の `tests/test_trivia.py` が、形・出典・行き先と💡の相手がデータにあるかを確かめる（データを作り直して ID が消えたら、ここで気づける）
+
+## 日本地図あてゲーム
+
+名前を見て、白地図の「ここだ」と思う場所をタップするゲームです（`/quiz/`）。1回5問で、正解とのズレが小さいほど高得点です。
+
+| ジャンル | 出るもの | 練習の難しい問題 |
+| --- | --- | --- |
+| お城 | 日本100名城 | 続100名城も |
+| 駅 | 新幹線の駅・乗り入れの多い駅・県庁所在地の代表駅 | 全国のすべての駅 |
+| 観光地 | 全国の名所（手で選んだもの） | － |
+| 山 | 日本百名山 | － |
+| 島 | 主な島（手で選んだもの） | － |
+
+- **今日の5問**：ジャンルごとに1日1回。日付で問題が決まり、だれが遊んでも同じ。日本時間の0時に切り替わる。ひととおり出し終えるまで同じものは出ない。途中で閉じても続きから遊べる
+- **練習**：何度でも。難しい問題を出す・県境の線を消す、を選べる
+- **得点**：1問1000点。10kmまで満点、100kmで約640点、300kmで約230点
+- 同じ名前の駅がほかにもあるときは、答えにいちばん近い駅を正解にする
+- 答えのあとに、都道府県・Wikipedia へのリンク・豆知識（ある城だけ）を出す
+- 結果は文字で共有できる（答えの名前は入らない）。リンクに `?g=mountains` などが付き、開くと同じジャンルが選ばれる
+
+地図は地名のない白地図です（`data/prefs.geojson` を塗るだけ。地理院タイルは地名で答えが見えるので使わない）。成績はその端末のブラウザ内だけに保存し、同期はしません。
+
+お城と豆知識は `castles/data/`、全国の駅は `data/stations.json` をそのまま使い、ほかは `python scripts/build_quiz.py` が `quiz/data/places.json` に作ります。
+観光地と島を足すときは、`build_quiz.py` の `SIGHTS`・`ISLANDS` に「表示名=ウィキペディアの記事名」を書いて実行します（座標が都道府県と合わなければ警告が出る）。
+問題の数や並びが変わると「今日の5問」の内容も変わります。
 
 ## 公開（GitHub Pages）
 

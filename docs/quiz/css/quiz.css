@@ -1,0 +1,52 @@
+/* 日本地図あてゲーム（色などの変数は ../../css/style.css） */
+.card {
+  position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); width: min(94vw, 460px);
+  background: var(--bg); border-radius: 12px; box-shadow: 0 2px 14px #0003; padding: 10px 14px;
+}
+#top-card { top: calc(8px + env(safe-area-inset-top)); text-align: center; }
+#bottom-card { bottom: calc(28px + env(safe-area-inset-bottom)); max-height: 46vh; overflow-y: auto; }
+.card h1 { font-size: 22px; line-height: 1.3; margin: 2px 0; }
+.card h1 small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.card p { margin: 4px 0; font-size: 13px; }
+#top-card p { color: var(--muted); }
+.card .hint { line-height: 1.5; color: var(--muted); font-size: 12px; }
+.card button { touch-action: manipulation; }
+.card button:disabled { opacity: .55; cursor: default; }
+.card .wide { width: 100%; margin: 8px 0 4px; }
+.step { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+/* ジャンルの切り替え */
+.genres { display: flex; gap: 6px; }
+.genres button { flex: 1 1 auto; padding: 7px 4px; font-size: 13px; white-space: nowrap; }
+.genres button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.genres small { margin-left: 3px; font-size: 10px; font-weight: 400; }
+.options { margin: 6px 0; }
+.options .check { margin-bottom: 4px; }
+.score { display: flex; justify-content: space-between; align-items: baseline; }
+.score b { font-size: 24px; color: var(--accent); }
+.score small { font-size: 12px; font-weight: 400; color: var(--muted); }
+#bottom-card details { font-size: 13px; margin: 6px 0; padding: 6px 10px; background: var(--soft); border-radius: 8px; }
+#bottom-card summary { cursor: pointer; }
+.src { color: var(--muted); }
+#next { margin-top: 6px; }
+.results { list-style: none; margin: 0 0 8px; padding: 0; }
+.results button {
+  width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left;
+  background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 6px 2px;
+}
+.results span:last-child { text-align: right; white-space: nowrap; }
+.results small { display: block; font-size: 11px; color: var(--muted); }
+
+#credit {
+  position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(6px + env(safe-area-inset-bottom)); text-align: center;
+  font-size: 10px; color: var(--muted); pointer-events: none;
+}
+
+/* 地図のピン（丸の中心が、選んだ場所・正解の場所） */
+.pin { pointer-events: none; }
+.pin i { display: block; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0006, 0 1px 5px #0006; }
+.pin.guess i { background: #1f6feb; }
+.pin.answer i { background: #e4572e; }
+.pin span {
+  position: absolute; left: 50%; top: 22px; transform: translateX(-50%); white-space: nowrap; font-size: 12px; font-weight: 600;
+  color: #1f2328; background: #ffffffe6; border-radius: 4px; padding: 0 5px;
+}

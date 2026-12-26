@@ -238,11 +238,31 @@ function showQuestion() {
   const c = game.items[i];
   guess = null;
   answering = true;
-  top.innerHTML = `<div class="step"><span>${game.genre.label}　第${i + 1}問 / ${QUESTIONS}</span><span>${totalPoints(game.guesses).toLocaleString("ja-JP")}点</span></div>
+  top.innerHTML = `<div class="step"><button id="quit" aria-label="途中でやめて最初の画面へ戻る">← やめる</button><span>${game.genre.label}　第${i + 1}問 / ${QUESTIONS}</span><span>${totalPoints(game.guesses).toLocaleString("ja-JP")}点</span></div>
     <h1>${esc(title(c))}</h1>${c.y ? `<p>${esc(c.y)}</p>` : ""}${c.h ? `<p>（${esc(c.h)}）</p>` : ""}`;
   bottom.innerHTML = `<button id="decide" class="primary" disabled>地図をタップしてください</button>`;
   $("#decide").onclick = decide;
+  $("#quit").onclick = quit;
   resetMap();
+}
+
+/** 途中でやめて最初の画面へ戻る。今日の5問は答えた分が保存されているので、あとで続きから遊べる */
+function quit() {
+  const left = game;
+  showMenu();
+  if (left.number) {
+    if (left.guesses.length && left.guesses.length < QUESTIONS) toast("ここまでの答えは保存しました。今日中なら続きから遊べます");
+  } else if (left.guesses.length) {
+    toast("練習をやめました", {
+      label: "続ける",
+      run: () => {
+        if (game) return; // もう別の回を始めている
+        game = left;
+        showBorders(options.borders);
+        next();
+      },
+    });
+  }
 }
 
 function decide() {

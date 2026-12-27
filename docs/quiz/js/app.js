@@ -3,15 +3,15 @@
 import { $, esc, PREFS, toast } from "../../common/ui.js?v=__V__";
 import { loadTrivia } from "../../common/trivia.js?v=__V__";
 import {
-  QUESTIONS, MAX_POINTS, nearest, pointsOf, shuffled, dailyNumber, dailyItems, totalPoints, kmText, square, rankOf, shareText,
+  QUESTIONS, MAX_POINTS, nearest, pointsOf, shuffled, dailyNumber, dailyItems, totalPoints, averagePoints, squareCounts, kmText, square, rankOf, shareText,
 } from "./game.js?v=__V__";
 
 const DAILY_KEY = "chizuate.daily.v2"; // { number, games: { ジャンル: [{ p, a, pf, km, points }] } }（p 答えた場所、a 正解の場所）
-const STATS_KEY = "chizuate.stats.v2"; // { ジャンル: { dailyBest, dailyCount, practiceBest } }
+const STATS_KEY = "chizuate.stats.v2"; // { ジャンル: { dailyBest, dailyCount, freeCount, freePoints } }（free は「何問でも」の問題数と得点の合計）
 const OPTIONS_KEY = "chizuate.options.v2"; // { genre, borders, hard }
 
 /**
- * ジャンル。items は「今日の5問」とふだんの練習に出すもの、hard は「難しい問題も出す」のときに足して使うもの。
+ * ジャンル。items は「今日の5問」とふだんの「何問でも」に出すもの、hard は「難しい問題も出す」のときに足して使うもの。
  * 1件は { id, n: 名前, y?: 読み, h?: 補足, pf: 都道府県コード, pt?: 県境のものの都道府県, city?, p: [経度, 緯度], w?: 記事名,
  *         alt?: 同じ名前の別の場所 [{ p, pf }] }
  */
@@ -44,7 +44,7 @@ let map;
 let pools = {}; // ジャンル → 問題の一覧
 let hardPools = {}; // ジャンル → 難しい問題も入れた一覧（使うときに用意する）
 let trivia = []; // お城の豆知識
-let game = null; // { genre, number（練習は null）, items, pool, guesses }
+let game = null; // { genre, number（何問でもは null）, items, pool, guesses }
 let guess = null; // 決める前に置いたピン [経度, 緯度]
 let answering = false; // 地図のタップを受け付けるか
 let markers = [];
@@ -53,7 +53,7 @@ const genreOf = (key) => GENRES.find((g) => g.key === key) ?? GENRES[0];
 /** 正解の場所の説明。同じ名前の別の場所を答えたときは、そちらの都道府県 */
 const placeText = (c, g) => (g.a[0] === c.p[0] && g.a[1] === c.p[1] ? [c.pt || PREFS[c.pf], c.city].filter(Boolean).join(" ") : PREFS[g.pf]);
 const num = (n) => n.toLocaleString("ja-JP");
-const EMPTY_STATS = { dailyBest: 0, dailyCount: 0, practiceBest: 0 };
+const EMPTY_STATS = { dailyBest: 0, dailyCount: 0, freeCount: 0, freePoints: 0 };
 const statsOf = (key) => ({ ...EMPTY_STATS, ...load(STATS_KEY, {})[key] });
 /** 今日の答え（まだなら空） */
 const dailyGuesses = (key, number) => {
@@ -174,19 +174,19 @@ function showMenu() {
   bottom.innerHTML = `
     <div class="genres">${GENRES.map((g) => `<button data-genre="${g.key}" class="${g === genre ? "active" : ""}" aria-pressed="${g === genre}">${g.label}${dailyGuesses(g.key, number).length === QUESTIONS ? "<small>済</small>" : ""}</button>`).join("")}</div>
     <p class="hint">${genre.about}</p>
-    <button id="daily" class="primary">${genre.label}：${label} <small>#${number}</small></button>
-    <button id="practice" class="wide">練習（何度でも）</button>
+    <button id="free" class="primary">${genre.label}：何問でも遊ぶ</button>
+    <button id="daily" class="wide">${label} <small>#${number}</small></button>
     <div class="options">
-      ${genre.hardLabel ? `<label class="check"><input type="checkbox" id="opt-hard" ${options.hard ? "checked" : ""}> 練習で${genre.hardLabel}</label>` : ""}
-      <label class="check"><input type="checkbox" id="opt-borders" ${options.borders ? "checked" : ""}> 練習で県境の線を出す（消すと難しくなります）</label>
+      ${genre.hardLabel ? `<label class="check"><input type="checkbox" id="opt-hard" ${options.hard ? "checked" : ""}> ${genre.hardLabel}</label>` : ""}
+      <label class="check"><input type="checkbox" id="opt-borders" ${options.borders ? "checked" : ""}> 県境の線を出す（消すと難しくなります）</label>
     </div>
-    <p class="hint">今日の5問は、だれが遊んでも同じ問題です（ジャンルごとに1日1回、日本時間の0時に切り替わります）。${stats.dailyCount ? `<br>今日の5問：${stats.dailyCount}回・最高 ${num(stats.dailyBest)}点` : ""}${stats.practiceBest ? `<br>練習の最高：${num(stats.practiceBest)}点` : ""}</p>
+    <p class="hint">「何問でも」は、やめるまで問題が続きます。上の設定が効くのは「何問でも」だけです。<br>今日の5問は、だれが遊んでも同じ問題です（ジャンルごとに1日1回、日本時間の0時に切り替わります）。${stats.dailyCount ? `<br>今日の5問：${stats.dailyCount}回・最高 ${num(stats.dailyBest)}点` : ""}${stats.freeCount ? `<br>何問でも：これまで${num(stats.freeCount)}問・平均 ${num(Math.round(stats.freePoints / stats.freeCount))}点` : ""}</p>
     <p class="hint"><a href="../">乗りつぶしマップ</a>　<a href="../castles/">百名城マップ</a></p>`;
   bottom.querySelectorAll("[data-genre]").forEach((b) => {
     b.onclick = () => { options.genre = b.dataset.genre; save(OPTIONS_KEY, options); showMenu(); };
   });
   $("#daily").onclick = () => startDaily(genre, number);
-  $("#practice").onclick = () => startPractice(genre);
+  $("#free").onclick = () => startFree(genre);
   if (genre.hardLabel) $("#opt-hard").onchange = (e) => { options.hard = e.target.checked; save(OPTIONS_KEY, options); };
   $("#opt-borders").onchange = (e) => { options.borders = e.target.checked; save(OPTIONS_KEY, options); showBorders(options.borders); };
   showBorders(options.borders);
@@ -200,7 +200,8 @@ function startDaily(genre, number) {
   next();
 }
 
-async function startPractice(genre) {
+/** やめるまで続く「何問でも」 */
+async function startFree(genre) {
   let pool = pools[genre.key];
   if (genre.hardLabel && options.hard) {
     try {
@@ -211,7 +212,7 @@ async function startPractice(genre) {
       return;
     }
   }
-  game = { genre, number: null, pool, items: shuffled(pool).slice(0, QUESTIONS), guesses: [] };
+  game = { genre, number: null, pool, items: shuffled(pool), guesses: [] };
   showBorders(options.borders);
   next();
 }
@@ -226,9 +227,16 @@ async function hardPool(key) {
 }
 
 function next() {
-  if (game.guesses.length >= QUESTIONS) showResult();
-  else showQuestion();
+  if (game.number && game.guesses.length >= QUESTIONS) {
+    showResult();
+    return;
+  }
+  if (game.guesses.length >= game.items.length) game.items.push(...shuffled(game.pool)); // ひととおり出したら、また混ぜて続ける
+  showQuestion();
 }
+
+/** 上の札に出す得点。何問でものときは平均 */
+const scoreText = () => (game.number ? `${num(totalPoints(game.guesses))}点` : `平均 ${num(averagePoints(game.guesses))}点`);
 
 /** 画面に出す名前。駅は「駅」を付ける */
 const title = (c) => (game.genre.key === "stations" ? `${c.n}駅` : c.n);
@@ -238,7 +246,7 @@ function showQuestion() {
   const c = game.items[i];
   guess = null;
   answering = true;
-  top.innerHTML = `<div class="step"><button id="quit" aria-label="途中でやめて最初の画面へ戻る">← やめる</button><span>${game.genre.label}　第${i + 1}問 / ${QUESTIONS}</span><span>${totalPoints(game.guesses).toLocaleString("ja-JP")}点</span></div>
+  top.innerHTML = `<div class="step"><button id="quit" aria-label="${game.number ? "途中でやめて最初の画面へ戻る" : "終わって結果を見る"}">${game.number ? "← やめる" : "終わる"}</button><span>${game.genre.label}　第${i + 1}問${game.number ? ` / ${QUESTIONS}` : ""}</span><span>${scoreText()}</span></div>
     <h1>${esc(title(c))}</h1>${c.y ? `<p>${esc(c.y)}</p>` : ""}${c.h ? `<p>（${esc(c.h)}）</p>` : ""}`;
   bottom.innerHTML = `<button id="decide" class="primary" disabled>地図をタップしてください</button>`;
   $("#decide").onclick = decide;
@@ -246,23 +254,15 @@ function showQuestion() {
   resetMap();
 }
 
-/** 途中でやめて最初の画面へ戻る。今日の5問は答えた分が保存されているので、あとで続きから遊べる */
+/** 途中でやめる。何問でもは結果へ、今日の5問は最初の画面へ（答えた分は保存されていて、あとで続きから遊べる） */
 function quit() {
+  if (!game.number && game.guesses.length) {
+    showResult();
+    return;
+  }
   const left = game;
   showMenu();
-  if (left.number) {
-    if (left.guesses.length && left.guesses.length < QUESTIONS) toast("ここまでの答えは保存しました。今日中なら続きから遊べます");
-  } else if (left.guesses.length) {
-    toast("練習をやめました", {
-      label: "続ける",
-      run: () => {
-        if (game) return; // もう別の回を始めている
-        game = left;
-        showBorders(options.borders);
-        next();
-      },
-    });
-  }
+  if (left.number && left.guesses.length && left.guesses.length < QUESTIONS) toast("ここまでの答えは保存しました。今日中なら続きから遊べます");
 }
 
 function decide() {
@@ -278,19 +278,20 @@ function decide() {
     const games = saved.number === game.number ? saved.games : {};
     save(DAILY_KEY, { number: game.number, games: { ...games, [game.genre.key]: game.guesses } });
   }
-  if (game.guesses.length === QUESTIONS) saveStats();
+  if (!game.number || game.guesses.length === QUESTIONS) saveStats(g);
   showAnswer(c, g);
 }
 
-function saveStats() {
+/** 成績を残す。今日の5問は5問目で、何問でもは1問ごとに呼ぶ */
+function saveStats(g) {
   const { key } = game.genre;
   const stats = statsOf(key);
-  const total = totalPoints(game.guesses);
   if (game.number) {
     stats.dailyCount += 1;
-    stats.dailyBest = Math.max(stats.dailyBest, total);
+    stats.dailyBest = Math.max(stats.dailyBest, totalPoints(game.guesses));
   } else {
-    stats.practiceBest = Math.max(stats.practiceBest, total);
+    stats.freeCount += 1;
+    stats.freePoints += g.points;
   }
   save(STATS_KEY, { ...load(STATS_KEY, {}), [key]: stats });
 }
@@ -306,14 +307,14 @@ function triviaHtml(id) {
 const wikiUrl = (c) => `https://ja.wikipedia.org/wiki/${encodeURIComponent(c.w ?? title(c))}`;
 
 function showAnswer(c, g) {
-  const last = game.guesses.length === QUESTIONS;
+  const last = game.number && game.guesses.length === QUESTIONS;
   bottom.innerHTML = `
     <div class="score"><b>${g.points.toLocaleString("ja-JP")}<small> / ${MAX_POINTS.toLocaleString("ja-JP")}点</small></b><span>${square(g.points)} ${kmText(g.km)} ズレ</span></div>
     <p>${esc(title(c))}は <b>${esc(placeText(c, g))}</b>　<a href="${wikiUrl(c)}" target="_blank" rel="noopener">Wikipedia</a></p>
     ${triviaHtml(c.id)}
     <button id="next" class="primary">${last ? "結果を見る" : "次の問題"}</button>`;
   $("#next").onclick = next;
-  $(".step span:last-child", top).textContent = `${totalPoints(game.guesses).toLocaleString("ja-JP")}点`;
+  $(".step span:last-child", top).textContent = scoreText();
   clearMarkers();
   addMarker(g.p, "guess");
   addMarker(g.a, "answer", title(c));
@@ -323,19 +324,21 @@ function showAnswer(c, g) {
 
 function showResult() {
   answering = false;
-  const { genre, number, items, guesses } = game;
+  const { genre, number, guesses } = game;
+  const items = game.items.slice(0, guesses.length);
   const total = totalPoints(guesses);
-  top.innerHTML = `<div class="step"><span>${genre.label}　${number ? `今日の5問 #${number}` : "練習"}</span><span>${guesses.map((g) => square(g.points)).join("")}</span></div>
-    <h1>${total.toLocaleString("ja-JP")}<small> / ${(QUESTIONS * MAX_POINTS).toLocaleString("ja-JP")}点</small></h1><p>称号：<b>${rankOf(total)}</b></p>`;
+  const average = averagePoints(guesses);
+  top.innerHTML = `<div class="step"><span>${genre.label}　${number ? `今日の5問 #${number}` : `${num(guesses.length)}問`}</span><span>${number ? guesses.map((g) => square(g.points)).join("") : squareCounts(guesses)}</span></div>
+    <h1>${number ? `${num(total)}<small> / ${num(QUESTIONS * MAX_POINTS)}点</small>` : `<small>平均 </small>${num(average)}<small> / ${num(MAX_POINTS)}点</small>`}</h1><p>称号：<b>${rankOf(number ? total : average * QUESTIONS)}</b></p>`;
   bottom.innerHTML = `
-    <ol class="results">${items.map((c, i) => `<li><button data-i="${i}"><span>${square(guesses[i].points)} ${esc(title(c))}<small>${esc(placeText(c, guesses[i]))}</small></span><span>${kmText(guesses[i].km)}<small>${guesses[i].points.toLocaleString("ja-JP")}点</small></span></button></li>`).join("")}</ol>
-    <div class="row"><button id="share" class="primary">結果を共有</button><button id="again">${number ? "練習する" : "もう一度"}</button><button id="menu">最初の画面</button></div>`;
+    <div class="row"><button id="again" class="primary">${number ? "何問でも遊ぶ" : "続ける"}</button><button id="share">結果を共有</button><button id="menu">最初の画面</button></div>
+    <ol class="results">${items.map((c, i) => `<li><button data-i="${i}"><span>${square(guesses[i].points)} ${esc(title(c))}<small>${esc(placeText(c, guesses[i]))}</small></span><span>${kmText(guesses[i].km)}<small>${guesses[i].points.toLocaleString("ja-JP")}点</small></span></button></li>`).join("")}</ol>`;
   $("#share").onclick = share;
-  $("#again").onclick = () => startPractice(genre);
+  $("#again").onclick = number ? () => startFree(genre) : next;
   $("#menu").onclick = showMenu;
   bottom.querySelectorAll("[data-i]").forEach((b) => { b.onclick = () => fit([guesses[b.dataset.i].p, guesses[b.dataset.i].a]); });
   clearMarkers();
-  items.forEach((c, i) => { addMarker(guesses[i].p, "guess"); addMarker(guesses[i].a, "answer", title(c)); });
+  items.forEach((c, i) => { addMarker(guesses[i].p, "guess"); addMarker(guesses[i].a, "answer", guesses.length > 10 ? undefined : title(c)); }); // 多いと名前が重なって読めない
   drawLines(guesses.map((g) => [g.p, g.a]));
   fit(guesses.flatMap((g) => [g.p, g.a]));
 }

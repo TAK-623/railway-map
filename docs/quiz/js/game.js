@@ -60,6 +60,15 @@ export function dailyItems(items, number) {
   return shuffled(items, seededRandom(20261226 + cycle)).slice(start, start + QUESTIONS);
 }
 
+/** 1問あたりの平均点（まだ答えていなければ0） */
+export const averagePoints = (guesses) => (guesses.length ? Math.round(totalPoints(guesses) / guesses.length) : 0);
+
+/** 四角ごとの数（問題が多いときに、並べる代わりに出す）。例：🟩7 🟨3 */
+export function squareCounts(guesses) {
+  const all = guesses.map((g) => square(g.points));
+  return ["🟩", "🟨", "🟧", "🟥"].map((s) => [s, all.filter((x) => x === s).length]).filter(([, n]) => n).map(([s, n]) => `${s}${n}`).join(" ");
+}
+
 export const totalPoints = (guesses) => guesses.reduce((sum, g) => sum + g.points, 0);
 
 /** 距離の表示（10km未満は小数1桁） */
@@ -88,15 +97,23 @@ export function nearest(guess, places) {
     .reduce((a, b) => (b.km < a.km ? b : a));
 }
 
-/** 合計点の称号 */
+/** 5問の合計点の称号（何問でものときは、平均点×5で決める） */
 export const rankOf = (total) => RANKS.find(([min]) => total >= min)[1];
 
 /** 共有する文。答えの名前は入れない */
 export function shareText({ genre, number, guesses, url }) {
+  if (!number) {
+    const average = averagePoints(guesses);
+    return [
+      `日本地図あてゲーム【${genre}】${guesses.length}問`,
+      `${squareCounts(guesses)}　平均 ${average.toLocaleString("ja-JP")} / ${MAX_POINTS.toLocaleString("ja-JP")}点`,
+      `称号：${rankOf(average * QUESTIONS)}`,
+      url,
+    ].join("\n");
+  }
   const total = totalPoints(guesses);
-  const title = number ? `日本地図あてゲーム【${genre}】#${number}` : `日本地図あてゲーム【${genre}】練習`;
   return [
-    title,
+    `日本地図あてゲーム【${genre}】#${number}`,
     `${guesses.map((g) => square(g.points)).join("")} ${total.toLocaleString("ja-JP")} / ${(QUESTIONS * MAX_POINTS).toLocaleString("ja-JP")}点`,
     `称号：${rankOf(total)}`,
     url,

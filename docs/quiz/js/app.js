@@ -65,8 +65,12 @@ const bottom = $("#bottom-card");
 
 // ---- 地図 ----
 
-/** 地名のない白地図を作る（地理院タイルは地名が出て答えが見えるので使わない） */
-function createBlankMap(prefs) {
+/**
+ * 地名のない白地図を作る（地理院タイルは地名が出て答えが見えるので使わない）
+ * 県の形では湖も陸として塗られているので、湖（lakes）を海と同じ色で上に重ねる。
+ * 湖の中を通る県境（十和田湖・中海など）は、海と同じく描かない。
+ */
+function createBlankMap(prefs, lakes) {
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const colors = () => (dark.matches
     ? { sea: "#0d1b2a", land: "#33424f", border: "#7d8c99" }
@@ -78,12 +82,15 @@ function createBlankMap(prefs) {
       version: 8,
       sources: {
         prefs: { type: "geojson", data: prefs },
+        lakes: { type: "geojson", data: lakes },
         lines: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
       layers: [
         { id: "sea", type: "background", paint: { "background-color": c.sea } },
         { id: "land", type: "fill", source: "prefs", paint: { "fill-color": c.land, "fill-outline-color": c.land } },
         { id: "borders", type: "line", source: "prefs", paint: { "line-color": c.border, "line-width": 0.8 } },
+        { id: "lakes", type: "fill", source: "lakes", paint: { "fill-color": c.sea, "fill-outline-color": c.sea } },
+        { id: "shores", type: "line", source: "lakes", paint: { "line-color": c.border, "line-width": 0.8 } },
         { id: "lines", type: "line", source: "lines", paint: { "line-color": "#e4572e", "line-width": 2, "line-dasharray": [2, 1.5] } },
       ],
     },
@@ -106,6 +113,9 @@ function createBlankMap(prefs) {
     m.setPaintProperty("land", "fill-color", n.land);
     m.setPaintProperty("land", "fill-outline-color", n.land);
     m.setPaintProperty("borders", "line-color", n.border);
+    m.setPaintProperty("lakes", "fill-color", n.sea);
+    m.setPaintProperty("lakes", "fill-outline-color", n.sea);
+    m.setPaintProperty("shores", "line-color", n.border);
   });
   m.on("click", (e) => {
     if (!answering) return;
@@ -123,9 +133,9 @@ function padding() {
   return { top: top.offsetHeight + 34, bottom: bottom.offsetHeight + 60, left: 28, right: 28 };
 }
 
-/** 県境の線を出すか。消すと海岸線の縁取りも消えるが、陸と海は色で分かる */
+/** 県境の線を出すか。消すと海岸線・湖岸の縁取りも消えるが、陸と水は色で分かる */
 function showBorders(on) {
-  map.setLayoutProperty("borders", "visibility", on ? "visible" : "none");
+  for (const id of ["borders", "shores"]) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
 }
 
 function clearMarkers() {
@@ -376,8 +386,9 @@ async function fetchJson(url) {
 }
 
 async function start() {
-  const [prefs, castleData, places, tv] = await Promise.all([
+  const [prefs, lakes, castleData, places, tv] = await Promise.all([
     fetchJson("../data/prefs.geojson?v=__V__"),
+    fetchJson("data/lakes.geojson?v=__V__"),
     fetchJson("../castles/data/castles.json?v=__V__"),
     fetchJson("data/places.json?v=__V__"),
     loadTrivia("../castles/data/trivia.json?v=__V__"),
@@ -388,7 +399,7 @@ async function start() {
   const asked = new URLSearchParams(location.search).get("g"); // 共有されたリンクのジャンル
   if (pools[asked]) options.genre = asked;
   trivia = tv;
-  map = createBlankMap(prefs);
+  map = createBlankMap(prefs, lakes);
   await new Promise((resolve) => { map.once("load", resolve); });
   $("#loading").remove();
   top.hidden = false;

@@ -70,6 +70,7 @@ docs/                    GitHub Pages で公開するサイト本体
     js/app.js            画面と地図
     css/quiz.css
     data/places.json     scripts/build_quiz.py が生成するデータ（駅・観光地・山・島）
+    data/lakes.geojson   scripts/build_lakes.py が生成する白地図の湖
 <各マップ>/data/trivia.json 豆知識（手で書く。鉄道は docs/data/trivia.json）
 scripts/build_data.py    国土数値情報から data/ を作る前処理（標準ライブラリのみ）
 scripts/buildlib.py      地点のマップのデータ作りの共通部品（取得と保存・読み・都道府県の判定）
@@ -79,6 +80,7 @@ scripts/build_sapa.py    OpenStreetMap と国土数値情報から sapa/data/sap
 scripts/build_kokudo.py  OpenStreetMap から kokudo/data/routes.json を作る前処理（標準ライブラリのみ）
 scripts/build_kaido.py   ウィキペディアと OpenStreetMap から kaido/data/kaido.json を作る前処理（標準ライブラリのみ）
 scripts/build_quiz.py    ウィキペディアと鉄道データから quiz/data/places.json を作る前処理（標準ライブラリのみ）
+scripts/build_lakes.py   国土数値情報（湖沼）から quiz/data/lakes.geojson を作る前処理（shapely を使う）
 scripts/castles_vault_sync.py 百名城の記録と Obsidian のノートの観光日をつなぐ（標準ライブラリのみ）
 tests/                   前処理のテスト（python -m pytest tests）
 ```
@@ -145,6 +147,15 @@ tests/                   前処理のテスト（python -m pytest tests）
 
 地図は地名のない白地図です（`data/prefs.geojson` を塗るだけ。地理院タイルは地名で答えが見えるので使わない）。成績はその端末のブラウザ内だけに保存し、同期はしません。
 
+県の形では湖も陸として塗られているので、面積10km²以上の湖（29、琵琶湖・霞ヶ浦・浜名湖・サロマ湖・諏訪湖など。小さい湖は全国の縮尺では点になってノイズに見えるので描かない）を `quiz/data/lakes.geojson` から海と同じ色で重ねています。湖の中を通る県境（十和田湖・中海など）は、海と同じく描きません。湖岸の線は「県境の線」と一緒に出し入れします。作り直すときは、[国土数値情報の湖沼データ（W09、平成17年度、商用可）](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-W09-v2_2.html)の `W09-05_GML.zip` を展開して実行します。
+
+```
+pip install shapely
+python scripts/build_lakes.py raw/lakes/w09   # W09-05-g_Lake.shp・.dbf があるフォルダ
+```
+
+描く湖の大きさ（`MIN_AREA_KM2`）と間引きの細かさ（`SIMPLIFY_DEG`、ゲームで一番寄ったときに1画素未満）はスクリプトの冒頭で変えられます。
+
 お城と豆知識は `castles/data/`、全国の駅は `data/stations.json` をそのまま使い、ほかは `python scripts/build_quiz.py` が `quiz/data/places.json` に作ります。
 観光地と島を足すときは、`build_quiz.py` の `SIGHTS`・`ISLANDS` に「表示名=ウィキペディアの記事名」を書いて実行します（座標が都道府県と合わなければ警告が出る）。
 問題の数や並びが変わると「今日の5問」の内容も変わります。
@@ -197,6 +208,7 @@ python scripts/build_pref.py raw/n03
 
 - 「国土数値情報（鉄道データ）」「国土数値情報（行政区域データ）」（国土交通省）を加工して作成
 - 背景地図：[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)
+- 日本地図あてゲームの湖：「国土数値情報（湖沼データ）」（国土交通省）を加工して作成
 - 距離は線形データから計算した概算で、営業キロとは一致しません。並行する線（貨物線など）を含むため、やや長めに出ます
 
 ## 今後の予定

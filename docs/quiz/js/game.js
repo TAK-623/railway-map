@@ -113,7 +113,7 @@ export function areaPoints(inside, km, decayKm = AREA_DECAY_KM.wide) {
 }
 
 /** GeoJSON の Polygon・MultiPolygon を、[外周, 穴, …] の一覧にする */
-const polygonsOf = (geometry) => {
+export const polygonsOf = (geometry) => {
   if (geometry?.type === "Polygon") return [geometry.coordinates];
   if (geometry?.type === "MultiPolygon") return geometry.coordinates;
   throw new Error("形がありません");

@@ -2,6 +2,7 @@
 /* global maplibregl */
 import { $, esc, PREFS, toast } from "../../common/ui.js?v=__V__";
 import { loadTrivia } from "../../common/trivia.js?v=__V__";
+import { load, save, fetchJson, shareOrCopy, worldSwitch } from "./shell.js?v=__V__";
 import {
   QUESTIONS, MAX_POINTS, AREA_DECAY_KM, nearest, pointsOf, judgeArea, mainBounds, regionOf, officeOf, shuffled, dailyNumber, dailyItems,
   totalPoints, averagePoints, squareCounts, kmText, square, rankOf, shareText,
@@ -35,21 +36,6 @@ const GENRES = [
 const MUNI_AREAS = { cities: ["全国の市", "全国の市"], all: ["全国のすべての市町村（超難問）", "全国すべて"] };
 const JAPAN = [[127.2, 30.2], [146.2, 45.8]]; // 最初に見せる範囲（沖縄は地図を動かすと見える）
 const EMPTY = { type: "FeatureCollection", features: [] };
-
-const load = (key, fallback) => {
-  try {
-    return { ...fallback, ...JSON.parse(localStorage.getItem(key)) };
-  } catch {
-    return { ...fallback };
-  }
-};
-const save = (key, value) => {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // 保存できない設定のブラウザでも、遊ぶことはできる
-  }
-};
 
 const options = load(OPTIONS_KEY, { genre: "castles", borders: true, hard: false, area: "cities" });
 let map;
@@ -307,7 +293,7 @@ function showMenu() {
   const label = played === QUESTIONS ? "今日の結果を見る" : played ? `今日の${QUESTIONS}問の続き（${played + 1}問目から）` : `今日の${QUESTIONS}問`;
   const munis = genre.key === "munis";
   const genreButton = (g) => `<button data-genre="${g.key}" class="${g === genre ? "active" : ""}" aria-pressed="${g === genre}">${g.label}${dailyGuesses(g.key, number).length === QUESTIONS ? "<small>済</small>" : ""}</button>`;
-  top.innerHTML = `<h1>日本地図あてゲーム</h1>
+  top.innerHTML = `${worldSwitch("japan")}<h1>日本地図あてゲーム</h1>
     <p>名前を見て、地図の「ここだ！」と思う場所をタップ。近いほど高得点です。沖縄や小笠原は、地図を動かすと出てきます。</p>`;
   bottom.innerHTML = `
     <div class="genres">${GENRES.filter((g) => g.group === "place").map(genreButton).join("")}</div>
@@ -575,37 +561,16 @@ function showResult() {
   fit(guesses.flatMap((g) => [g.p, answerPoint(g)]));
 }
 
-async function share() {
-  const text = shareText({
+function share() {
+  return shareOrCopy(shareText({
     genre: game.label,
     number: game.number,
     guesses: game.guesses,
     url: `${location.origin}${location.pathname}?g=${game.genre.key}`, // 開くと同じジャンルが選ばれる
-  });
-  // スマホは共有の画面、PC はコピー
-  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
-    try {
-      await navigator.share({ text });
-      return;
-    } catch (e) {
-      if (e.name === "AbortError") return; // 自分で閉じた
-    }
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    toast("結果をコピーしました");
-  } catch {
-    toast("コピーできませんでした");
-  }
+  }));
 }
 
 // ---- 始まり ----
-
-async function fetchJson(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}（${res.status}）`);
-  return res.json();
-}
 
 async function start() {
   const [prefs, lakes, castleData, places, tv] = await Promise.all([

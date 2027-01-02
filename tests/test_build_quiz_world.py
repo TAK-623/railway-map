@@ -190,6 +190,22 @@ def test_hard_countries_are_small_and_familiar_ones_are_not_hard():
     assert len(normal) >= 150  # 今日の5問は、ふつうの国から出す
 
 
+def test_inland_marks_only_small_countries_without_a_coast():
+    inland = {c["id"] for c in COUNTRIES if c.get("inland")}
+    assert {"VAT", "SMR", "LIE", "AND", "LUX"} <= inland
+    assert not inland & {"MCO", "SGP", "MLT", "BHR", "JAM", "QAT", "BRN", "TUV"}
+    assert all(BY_ID[a3].get("s") for a3 in inland)
+
+
+def test_is_inland_sees_a_coast_only_where_no_neighbor_touches():
+    shapely = pytest.importorskip("shapely")
+    box = shapely.geometry.box
+    enclave = box(0, 0, 1, 1)
+    assert bw.is_inland(enclave, [box(-5, -5, 5, 5).difference(enclave)])
+    assert not bw.is_inland(enclave, [box(1, 0, 3, 1)])  # 東側だけ接する → ほかは海
+    assert not bw.is_inland(enclave, [])
+
+
 def test_shapes_have_every_quiz_country_once_and_no_antarctica():
     ids = [f["properties"]["id"] for f in SHAPES["features"]]
     assert len(ids) == len(set(ids))

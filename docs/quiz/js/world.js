@@ -16,7 +16,7 @@ const GENRES = [
   {
     key: "countries", label: "国", about: "日本が承認している195か国と、日本の196か国",
     modes: [
-      ["map", "地図で探す", "国の名前を見て、地図でその国をタップ。決める前に、選んだ国に色が付きます。違う国でも、近ければ点がもらえます"],
+      ["map", "地図で探す", "国の名前を見て、地図でその国をタップ。決める前に、選んだ国に色が付きます。小さな島国は、だいたいの場所をタップすれば選べます（バチカンのようにほかの国に囲まれた国は、地図を広げてから）。違う国でも、近ければ点がもらえます"],
       ["name", "名前を選ぶ", "色の付いた国の名前を、4つから選びます"],
     ],
   },
@@ -33,6 +33,10 @@ const EMPTY = { type: "FeatureCollection", features: [] };
 const NONE = ["==", ["get", "id"], ""];
 const FOCUS_ZOOM = 4.5; // 国に色を付けて見せるときに、寄りすぎない（まわりの国も見えるように）
 const SMALL_FOCUS_ZOOM = 3.5; // 小さな国（島国など）は、どのあたりの海かが分かるように、もっと引いて見せる
+// 小さな国は地図に印を描かず、代表点の近くをタップすれば選べるようにする（画面上の距離、px）
+const PICK_AT_SEA_PX = 14; // 海の上：島国は広めに拾う
+const PICK_ON_LAND_PX = 6; // 別の国の陸の上：大きな国の中や隣にある国（バチカン・サンマリノ・モナコなど）は、すぐ近くを押したときだけ
+const PICK_ON_LAND_MIN_ZOOM = 4; // 陸の上でそうするのは、ここまで広げたときだけ（世界全体の縮尺だと、イタリアの真ん中を押してもバチカンになるため）
 
 const options = load(OPTIONS_KEY, { genre: "countries", modes: {}, hard: false });
 let map;
@@ -63,7 +67,7 @@ const bottom = $("#bottom-card");
 
 // ---- 地図 ----
 
-/** 地名のない白地図。小さな国は丸い印（dots）を付けて、タップしやすくする */
+/** 地名のない白地図。小さな国の点（dots）は、選んだときと答えのときだけ丸で見せる */
 function createWorldMap(land, dots) {
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const colors = () => (dark.matches
@@ -88,7 +92,6 @@ function createWorldMap(land, dots) {
         { id: "borders", type: "line", source: "land", paint: { "line-color": c.border, "line-width": 0.7 } },
         { id: "sel-line", type: "line", source: "land", filter: NONE, paint: { "line-color": "#1f6feb", "line-width": 1.6 } },
         { id: "hit-line", type: "line", source: "land", filter: NONE, paint: { "line-color": "#e4572e", "line-width": 1.6 } },
-        { id: "dots", type: "circle", source: "dots", paint: { "circle-radius": dotRadius, "circle-color": c.land, "circle-stroke-color": c.border, "circle-stroke-width": 1 } },
         { id: "dots-sel", type: "circle", source: "dots", filter: NONE, paint: { "circle-radius": dotRadius, "circle-color": "#1f6feb", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } },
         { id: "dots-hit", type: "circle", source: "dots", filter: NONE, paint: { "circle-radius": dotRadius, "circle-color": "#e4572e", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } },
         { id: "ring", type: "circle", source: "dots", filter: NONE, paint: { "circle-radius": 14, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#e4572e", "circle-stroke-width": 2.5 } },
@@ -113,8 +116,6 @@ function createWorldMap(land, dots) {
     m.setPaintProperty("land", "fill-color", n.land);
     m.setPaintProperty("land", "fill-outline-color", n.land);
     m.setPaintProperty("borders", "line-color", n.border);
-    m.setPaintProperty("dots", "circle-color", n.land);
-    m.setPaintProperty("dots", "circle-stroke-color", n.border);
   });
   m.on("click", (e) => {
     if (!answering || game?.mode !== "map") return;
@@ -129,18 +130,37 @@ function createWorldMap(land, dots) {
   return m;
 }
 
-/** タップした場所の国。小さな国の印が近くにあれば、いちばん近い印の国 */
+/**
+ * タップした場所の国。小さな国は印を描かないので、代表点の近くなら選べるようにする。
+ * 小さな国の形の中ならその国。海の上は PICK_AT_SEA_PX 以内の、いちばん近い海に面した小さな国。
+ * 別の国の陸の上は、PICK_ON_LAND_MIN_ZOOM 以上に広げていて PICK_ON_LAND_PX 以内のときだけ小さな国、それ以外はその陸の国
+ */
 function pickCountry(pt) {
-  const r = 10;
-  const near = map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], { layers: ["dots"] });
-  if (near.length) {
-    const gap = (f) => Math.min(...[-360, 0, 360].map((s) => {
-      const q = map.project([f.geometry.coordinates[0] + s, f.geometry.coordinates[1]]);
-      return Math.hypot(q.x - pt.x, q.y - pt.y);
-    }));
-    return near.reduce((a, b) => (gap(b) < gap(a) ? b : a)).properties.id;
+  const onLand = map.queryRenderedFeatures(pt, { layers: ["land"] })[0]?.properties.id ?? null;
+  if (onLand && byId.get(onLand)?.s) return onLand;
+  if (!onLand) {
+    const near = nearestSmall(pt, true);
+    return near && near.px <= PICK_AT_SEA_PX ? near.id : null;
   }
-  return map.queryRenderedFeatures(pt, { layers: ["land"] })[0]?.properties.id ?? null;
+  const near = nearestSmall(pt, false);
+  return near && map.getZoom() >= PICK_ON_LAND_MIN_ZOOM && near.px <= PICK_ON_LAND_PX ? near.id : onLand;
+}
+
+/**
+ * 画面上でいちばん近い小さな国の代表点 { id, px }。経度を ±360 ずらした写しも比べる。
+ * atSea のときは、海に面していない国（inland：バチカンなど）は比べない
+ */
+function nearestSmall(pt, atSea) {
+  let best = null;
+  for (const c of countries) {
+    if (!c.s || (atSea && c.inland)) continue;
+    for (const shift of [-360, 0, 360]) {
+      const q = map.project([c.p[0] + shift, c.p[1]]);
+      const px = Math.hypot(q.x - pt.x, q.y - pt.y);
+      if (!best || px < best.px) best = { id: c.id, px };
+    }
+  }
+  return best;
 }
 
 /** 上と下の札に隠れない余白 */

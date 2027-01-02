@@ -40,11 +40,13 @@ SIMPLIFY_DEG = 0.05   # 簡略化の許容（約5km）。縮尺5（1画素≒4.9
 PRECISION = 2         # 座標の小数の桁（約1km）
 MIN_PART_KM2 = 200    # 大きな国では、これより小さい島や飛び地を形に入れない（カナダの北の島々などでファイルが重くなるため）
 MIN_PART_KM2_BY = {"JPN": 20}  # 日本は宮古島・利尻島・歯舞群島なども残す
-SMALL_KM2 = 25000     # これより小さい国は、地図に丸い印を付けてタップしやすくする（ふつうは出さない。FAMILIAR を除く）
+SMALL_KM2 = 25000     # これより小さい国は、代表点の近くをタップすれば選べるようにする（ふつうは出さない。FAMILIAR を除く）
 TINY_PART_KM2 = 0.3   # 小さな国でも、これより小さい島は入れない（いちばん大きい形は必ず残す）
 BOUNDS_SHARE = 0.1    # 国を見せる範囲に入れる島：いちばん大きい形の面積の1割以上で、
 BOUNDS_KM = 3000      # いちばん大きい形から3000km以内のもの（フランス領ギアナなど遠くの海外領土は入れない）
 SMALL_VIEW_DEG = 2    # 小さな国を見せる範囲は、代表点から上下左右にこの度数（まわりの国も見えるように）
+BORDER_TOL_DEG = 0.001  # 海に面しているかの判定で、隣の国との境目のずれを許す幅（約100m）
+COAST_MIN_DEG = 0.01    # 隣の国に接していない外周がこれより短ければ、海に面していないとみなす（約1km）
 
 DROP = {"ATA"}  # 南極
 PLACE_A3 = {"SDS": "SSD"}  # 国の形と都市とで記号が違う国（南スーダン）
@@ -324,7 +326,7 @@ OTHER_NAMES = {
 REGIONS = {"Asia": "アジア州", "Europe": "ヨーロッパ州", "Africa": "アフリカ州", "North America": "北アメリカ州",
            "South America": "南アメリカ州", "Oceania": "オセアニア州"}
 REGION_FIX = {"SYC": "アフリカ州", "MUS": "アフリカ州", "MDV": "アジア州"}
-# 代表点（小さな国の丸い印を付ける場所）を変える国。キリバスは東の遠い島ではなく、首都のあるタラワにする
+# 代表点（小さな国を選べる場所・丸で示す場所）を変える国。キリバスは東の遠い島ではなく、首都のあるタラワにする
 LABEL_FIX = {"KIR": [173.0, 1.4]}
 
 
@@ -539,6 +541,24 @@ def write_json(path: Path, obj) -> None:
     path.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+def is_inland(geom, neighbors: list) -> bool:
+    """海に面していない（外周がすべて隣の国に接している）か。
+
+    Args:
+        geom: 調べる国の形（簡略化する前のもの）。
+        neighbors: まわりの国や地域の形。
+
+    Returns:
+        隣の国に接していない外周が COAST_MIN_DEG より短ければ True。
+    """
+    import shapely
+
+    if not neighbors:
+        return False
+    coast = geom.boundary.difference(shapely.union_all(neighbors).buffer(BORDER_TOL_DEG))
+    return coast.length < COAST_MIN_DEG
+
+
 def build(countries_fc: dict, places_fc: dict) -> tuple[dict, dict, list[str]]:
     """問題の一覧と形を作る。戻り値は (world.json の中身, world.geojson の中身, 警告)。"""
     rows = parse_countries()
@@ -578,6 +598,9 @@ def build(countries_fc: dict, places_fc: dict) -> tuple[dict, dict, list[str]]:
             item["w"] = wiki
         if small:
             item["s"] = 1
+            near = shapes[a3].buffer(BORDER_TOL_DEG * 10)
+            if is_inland(shapes[a3], [g for k, g in shapes.items() if k != a3 and g.intersects(near)]):
+                item["inland"] = 1  # 海の上をタップしても選ばない（バチカンなど）
             if a3 not in FAMILIAR:
                 item["hard"] = 1
         if r["cap"]:

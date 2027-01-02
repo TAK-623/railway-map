@@ -97,6 +97,112 @@ export function nearest(guess, places) {
     .reduce((a, b) => (b.km < a.km ? b : a));
 }
 
+// ---- 都道府県・市区町村のクイズ（正解が点ではなく形） ----
+
+/** 外れたときの最高点。中をタップした満点と区別する */
+export const AREA_MISS_MAX = 700;
+/** 外れたときの点の減り方（km。大きいほど遠くても点が残る）。wide は全国から、local は県を選んで答えるとき */
+export const AREA_DECAY_KM = { wide: 100, local: 30 };
+
+/**
+ * 形の中なら満点、外なら境までの距離で減らす
+ * （全国：境から10kmで約630点・100kmで約260点。県を選んだとき：10kmで約500点）
+ */
+export function areaPoints(inside, km, decayKm = AREA_DECAY_KM.wide) {
+  return inside ? MAX_POINTS : Math.round(AREA_MISS_MAX * Math.exp(-km / decayKm));
+}
+
+/** GeoJSON の Polygon・MultiPolygon を、[外周, 穴, …] の一覧にする */
+const polygonsOf = (geometry) => {
+  if (geometry?.type === "Polygon") return [geometry.coordinates];
+  if (geometry?.type === "MultiPolygon") return geometry.coordinates;
+  throw new Error("形がありません");
+};
+
+/** 点が輪の中か（横に線を引いて、輪と交わる回数の偶奇で決める） */
+function inRing([x, y], ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** 点（[経度, 緯度]）が形の中か。穴（湖の中の島など）の中は外 */
+export function insideArea(p, geometry) {
+  return polygonsOf(geometry).some(([outer, ...holes]) => inRing(p, outer) && !holes.some((h) => inRing(p, h)));
+}
+
+/**
+ * 形の境のうち、点にいちばん近いところ（[経度, 緯度]）。
+ * 点のまわりを平面とみなして探す（距離は distanceKm で測り直す）
+ */
+export function nearestEdge(p, geometry) {
+  const kx = 111.32 * Math.cos((p[1] * Math.PI) / 180);
+  const ky = 110.57;
+  let best = { d: Infinity, at: p };
+  for (const rings of polygonsOf(geometry)) {
+    for (const ring of rings) {
+      for (let i = 1; i < ring.length; i++) {
+        const ax = (ring[i - 1][0] - p[0]) * kx;
+        const ay = (ring[i - 1][1] - p[1]) * ky;
+        const dx = (ring[i][0] - p[0]) * kx - ax;
+        const dy = (ring[i][1] - p[1]) * ky - ay;
+        const len = dx * dx + dy * dy;
+        const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+        const x = ax + t * dx;
+        const y = ay + t * dy;
+        const d = x * x + y * y;
+        if (d < best.d) best = { d, at: [p[0] + x / kx, p[1] + y / ky] };
+      }
+    }
+  }
+  return best.at;
+}
+
+/**
+ * 形で答えるクイズの採点。同じ名前の場所がいくつかあれば、いちばん点の高いものを正解にする
+ * @param {number[]} guess 答えた場所 [経度, 緯度]
+ * @param {{item: object, geometry: object}[]} candidates 正解にしてよい場所と、その形
+ * @param {number} decayKm 外れたときの点の減り方
+ * @returns {{item: object, geometry: object, inside: boolean, km: number, at: number[], points: number}}
+ *          at は、外れたときは境のいちばん近い点、中のときは答えた場所
+ */
+export function judgeArea(guess, candidates, decayKm = AREA_DECAY_KM.wide) {
+  return candidates
+    .map(({ item, geometry }) => {
+      const inside = insideArea(guess, geometry);
+      const at = inside ? guess : nearestEdge(guess, geometry);
+      const km = inside ? 0 : distanceKm(guess, at);
+      return { item, geometry, inside, km, at, points: areaPoints(inside, km, decayKm) };
+    })
+    .reduce((a, b) => (b.points > a.points || (b.points === a.points && b.km < a.km) ? b : a));
+}
+
+/** 形のうち、いちばん大きい部分を囲む範囲 [[西, 南], [東, 北]]（離島まで入れると地図が引きすぎるため） */
+export function mainBounds(geometry) {
+  let best = null;
+  let bestSize = -1;
+  for (const [outer] of polygonsOf(geometry)) {
+    const xs = outer.map((c) => c[0]);
+    const ys = outer.map((c) => c[1]);
+    const b = [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
+    const size = (b[1][0] - b[0][0]) * (b[1][1] - b[0][1]);
+    if (size > bestSize) [best, bestSize] = [b, size];
+  }
+  return best;
+}
+
+/** 学校で習う8地方区分（各地方の最後の都道府県コード。沖縄県は九州地方） */
+const REGIONS = [[1, "北海道"], [7, "東北"], [14, "関東"], [23, "中部"], [30, "近畿"], [35, "中国"], [39, "四国"], [47, "九州"]];
+/** 都道府県コードの地方（例：20 → 中部地方） */
+export const regionOf = (pf) => `${REGIONS.find(([last]) => pf <= last)[1]}地方`;
+
+/** 都道府県庁の呼び方（北海道 → 道庁、東京都 → 都庁、京都府 → 府庁、ほかは県庁） */
+export const officeOf = (prefName) => `${prefName.slice(-1)}庁`;
+
 /** 5問の合計点の称号（何問でものときは、平均点×5で決める） */
 export const rankOf = (total) => RANKS.find(([min]) => total >= min)[1];
 

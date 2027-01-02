@@ -20,14 +20,13 @@ import re
 import sys
 import time
 import unicodedata
-import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
 from pathlib import Path
 
 from buildlib import (
     PREFS, WIKIDATA_API, Cache, claim_coord, distance_km, fetch_pages, fetch_wikidata_coords, fetch_wikidata_entities,
-    load_prefs, nearest_pref, pref_of,
+    load_prefs, nearest_pref, pref_of, read_xlsx_rows,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -155,45 +154,6 @@ def parse_asof(html: str) -> tuple[str | None, int | None]:
 
 
 # ---------------------------------------------------------------- Excel
-
-NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
-
-
-def _col(ref: str) -> int:
-    """"C12" → 2（0から数える列番号）"""
-    n = 0
-    for ch in re.match(r"[A-Z]+", ref).group(0):
-        n = n * 26 + ord(ch) - 64
-    return n - 1
-
-
-def read_xlsx_rows(data: bytes) -> list[list[str]]:
-    """Excel ファイル（.xlsx）の最初のシートを、文字列の行のリストで返す。"""
-    z = zipfile.ZipFile(io.BytesIO(data))
-    shared: list[str] = []
-    if "xl/sharedStrings.xml" in z.namelist():
-        for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", NS):
-            # ふりがな（rPh）の中の t は含めない
-            ts = si.findall("m:t", NS) + si.findall("m:r/m:t", NS)
-            shared.append("".join(t.text or "" for t in ts))
-    sheets = sorted(n for n in z.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
-    rows: list[list[str]] = []
-    for row in ET.fromstring(z.read(sheets[0])).iter(f"{{{NS['m']}}}row"):
-        cells: dict[int, str] = {}
-        for c in row.findall("m:c", NS):
-            t = c.get("t")
-            if t == "inlineStr":
-                val = "".join(x.text or "" for x in c.iter(f"{{{NS['m']}}}t"))
-            else:
-                v = c.find("m:v", NS)
-                val = "" if v is None or v.text is None else v.text
-                if t == "s" and val:
-                    val = shared[int(val)]
-            cells[_col(c.get("r"))] = val
-        if cells:
-            rows.append([cells.get(i, "") for i in range(max(cells) + 1)])
-    return rows
-
 
 def parse_official(rows: list[list[str]]) -> list[dict]:
     """国土交通省の一覧の行を駅のリストにする。

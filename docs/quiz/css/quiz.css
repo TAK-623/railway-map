@@ -21,8 +21,11 @@
 .genres button { flex: 1 1 auto; padding: 7px 4px; font-size: 13px; white-space: nowrap; }
 .genres button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .genres small { margin-left: 3px; font-size: 10px; font-weight: 400; }
+.genres + .genres { margin-top: 6px; } /* 下の段は都道府県・市町村 */
 .options { margin: 6px 0; }
 .options .check { margin-bottom: 4px; }
+.options .pick { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; white-space: nowrap; }
+.options .pick select { flex: 1; min-width: 0; margin: 0; font-size: 14px; }
 .score { display: flex; justify-content: space-between; align-items: baseline; }
 .score b { font-size: 24px; color: var(--accent); }
 .score small { font-size: 12px; font-weight: 400; color: var(--muted); }

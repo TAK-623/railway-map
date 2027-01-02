@@ -71,6 +71,8 @@ docs/                    GitHub Pages で公開するサイト本体
     css/quiz.css
     data/places.json     scripts/build_quiz.py が生成するデータ（駅・観光地・山・島）
     data/lakes.geojson   scripts/build_lakes.py が生成する白地図の湖
+    data/areas.json      scripts/build_quiz_areas.py が生成する都道府県・市区町村の問題
+    data/areas/NN.geojson  同じく県ごとの市区町村の形（答え合わせと、県を選んだ市町村の地図に使う）
 <各マップ>/data/trivia.json 豆知識（手で書く。鉄道は docs/data/trivia.json）
 scripts/build_data.py    国土数値情報から data/ を作る前処理（標準ライブラリのみ）
 scripts/buildlib.py      地点のマップのデータ作りの共通部品（取得と保存・読み・都道府県の判定）
@@ -81,6 +83,7 @@ scripts/build_kokudo.py  OpenStreetMap から kokudo/data/routes.json を作る�
 scripts/build_kaido.py   ウィキペディアと OpenStreetMap から kaido/data/kaido.json を作る前処理（標準ライブラリのみ）
 scripts/build_quiz.py    ウィキペディアと鉄道データから quiz/data/places.json を作る前処理（標準ライブラリのみ）
 scripts/build_lakes.py   国土数値情報（湖沼）から quiz/data/lakes.geojson を作る前処理（shapely を使う）
+scripts/build_quiz_areas.py  国土数値情報（行政区域）と総務省の団体コードから quiz/data/areas* を作る前処理（shapely を使う）
 scripts/castles_vault_sync.py 百名城の記録と Obsidian のノートの観光日をつなぐ（標準ライブラリのみ）
 tests/                   前処理のテスト（python -m pytest tests）
 ```
@@ -137,12 +140,19 @@ tests/                   前処理のテスト（python -m pytest tests）
 | 観光地 | 全国の名所（手で選んだもの） | － |
 | 山 | 日本百名山 | － |
 | 島 | 主な島（手で選んだもの） | － |
+| 都道府県 | 47都道府県 | － |
+| 政令市 | 20の政令指定都市 | － |
+| 県庁所在地 | 47都道府県庁所在地（東京都は都庁のある新宿区） | － |
+| 市町村 | 今日の5問は全国の市（792） | 何問でもは「全国の市」「全国のすべての市町村（1,741）」「県を選ぶ」から選ぶ |
 
 - **今日の5問**：ジャンルごとに1日1回。日付で問題が決まり、だれが遊んでも同じ。日本時間の0時に切り替わる。ひととおり出し終えるまで同じものは出ない。途中で閉じても、「やめる」で最初の画面に戻っても、その日のうちなら続きから遊べる
 - **何問でも遊ぶ**：「終わる」を押すまで続き、最後に平均点と一覧を出す（そこから続けることもできる）。ひととおり出し終えるまで同じものは出ない。難しい問題を出す・県境の線を消す、を選べる
 - **得点**：1問1000点。10kmまで満点、100kmで約640点、300kmで約230点
+- **都道府県・政令市・県庁所在地・市町村の得点**：県・市区町村の形の中をタップすれば満点。外れたら、境までの距離で減らし、最高700点（境から10kmで約630点、100kmで約260点）。県を選んだ市町村は範囲が狭いので厳しめ（10kmで約500点）。答えでは正解の形を塗る
+- **県を選んだ市町村**：地図がその県に寄り、その県だけ市区町村の境の線が出る（「境の線を出す」で消せる）。遠い離島（東京は伊豆諸島・小笠原）は地図を動かすと出てくる
+- 同じ名前の市町村（府中市・伊達市・池田町など25の名前）は、全国から出すときは、どれを答えても正解にする
 - 同じ名前の駅がほかにもあるときは、答えにいちばん近い駅を正解にする
-- 答えのあとに、都道府県・Wikipedia へのリンク・豆知識（ある城だけ）を出す
+- 答えのあとに、都道府県・Wikipedia へのリンク・豆知識（ある城だけ）を出す。都道府県は地方と県庁所在地、市区町村は県庁所在地か・政令市か・同じ名前がほかの県にもあるかを出す
 - 結果は文字で共有できる（答えの名前は入らない）。リンクに `?g=mountains` などが付き、開くと同じジャンルが選ばれる
 
 地図は地名のない白地図です（`data/prefs.geojson` を塗るだけ。地理院タイルは地名で答えが見えるので使わない）。成績はその端末のブラウザ内だけに保存し、同期はしません。
@@ -159,6 +169,15 @@ python scripts/build_lakes.py raw/lakes/w09   # W09-05-g_Lake.shp・.dbf があ�
 お城と豆知識は `castles/data/`、全国の駅は `data/stations.json` をそのまま使い、ほかは `python scripts/build_quiz.py` が `quiz/data/places.json` に作ります。
 観光地と島を足すときは、`build_quiz.py` の `SIGHTS`・`ISLANDS` に「表示名=ウィキペディアの記事名」を書いて実行します（座標が都道府県と合わなければ警告が出る）。
 問題の数や並びが変わると「今日の5問」の内容も変わります。
+
+都道府県・政令市・県庁所在地・市町村の問題と形は `build_quiz_areas.py` が作ります。市区町村の形は[国土数値情報の行政区域データ（N03、2025年1月1日時点）](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2025.html)を使い、政令市は区をまとめて1つの市に、所属未定地と北方領土の6村は除き、隣と境界を共有したまま約120mで間引いています。読みがなは[総務省「全国地方公共団体コード」](https://www.soumu.go.jp/denshijiti/code.html)（スクリプトが取得）、都道府県の形は白地図と同じ `data/prefs.geojson` です。形のファイルは県ごとに分け、遊ぶときに要る県の分だけ読みます（圧縮後の合計1.7MB、北海道232KB、ふつうの県は30KB前後）。N03 は `build_pref.py` と同じく都道府県別の GeoJSON を `01.geojson`〜`47.geojson` として置きます。
+
+```
+pip install shapely
+python scripts/build_quiz_areas.py raw/n03   # 読みがな・記事名の確かめは raw/quiz_areas/ に保存して使い回す（--refresh で取り直す）
+```
+
+N03 と総務省の一覧で字が違う市町村（檮原町と梼原町）はコードで突き合わせ、総務省の字にそろえます。新しい年度の N03 や総務省の一覧が出て市町村が合併・改名したら、`CODE_XLSX` の URL を新しいものに変えて実行し直します（`tests/test_build_quiz_areas.py` の市町村の数も直す）。
 
 ## 公開（GitHub Pages）
 
@@ -209,6 +228,7 @@ python scripts/build_pref.py raw/n03
 - 「国土数値情報（鉄道データ）」「国土数値情報（行政区域データ）」（国土交通省）を加工して作成
 - 背景地図：[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)
 - 日本地図あてゲームの湖：「国土数値情報（湖沼データ）」（国土交通省）を加工して作成
+- 日本地図あてゲームの市区町村の読みがな：総務省「全国地方公共団体コード」
 - 距離は線形データから計算した概算で、営業キロとは一致しません。並行する線（貨物線など）を含むため、やや長めに出ます
 
 ## 今後の予定
